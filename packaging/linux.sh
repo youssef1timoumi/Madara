@@ -13,6 +13,9 @@ case $(docker version -f '{{.Server.Arch}}') in
     *) arch=amd64 machine=x86_64 ;;
 esac
 
+# Made here and not by Docker, whose folders would be root's.
+mkdir -p dist/linux dist/release
+
 compile() {
     docker run --rm -v "$here:/app" -v "madara-$1:/target" -w /app "$2" sh packaging/compile.sh
 }
@@ -23,7 +26,6 @@ if [ "$1" != package ]; then
     wait $musl
 fi
 
-mkdir -p dist/release
 pack() {
     docker run --rm -v "$here:/app" -w /app -e VERSION="$version" -e ARCH="$arch" -e BINARY="$2" \
         goreleaser/nfpm package -f packaging/nfpm.yaml -p "$1" -t "dist/release/madara-$version-$machine.$3"
