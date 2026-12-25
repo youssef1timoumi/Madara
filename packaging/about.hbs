@@ -1,0 +1,15 @@
+Madara is free software under the GPL-3.0 (see LICENSE). It contains the work of others, under these licenses.
+
+The icons on Linux are from Fluent UI System Icons, https://github.com/microsoft/fluentui-system-icons
+Copyright (c) 2020 Microsoft Corporation, under the MIT license below.
+
+{{#each licenses}}
+--------------------------------------------------------------------------------
+{{{name}}}, used by:
+{{#each used_by}}
+  {{{crate.name}}} {{crate.version}}{{#if crate.repository}} {{{crate.repository}}}{{/if}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}

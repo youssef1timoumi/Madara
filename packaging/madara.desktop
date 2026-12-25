@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Madara
+Comment=Music, lyrics, notifications and a calendar on the edge of the screen
+Exec=madara
+Icon=madara
+Categories=Utility;AudioVideo;Audio;
+StartupWMClass=madara

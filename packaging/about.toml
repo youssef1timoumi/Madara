@@ -1,0 +1,10 @@
+# What THIRD-PARTY.txt is made with:
+#   cargo about generate -c packaging/about.toml packaging/about.hbs -o THIRD-PARTY.txt
+accepted = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "Unicode-3.0", "CDLA-Permissive-2.0", "0BSD", "Unlicense", "CC0-1.0", "BSL-1.0"]
+targets = ["x86_64-pc-windows-gnu", "x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl", "aarch64-unknown-linux-gnu", "aarch64-unknown-linux-musl"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# The app itself, which is under the GPL.
+[private]
+ignore = true

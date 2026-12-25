@@ -1,0 +1,75 @@
+name: Release
+
+# For a tag like v0.1.0, builds every download and publishes them as a release, with the
+# notes from CHANGELOG.md. If one can't be built, nothing is published.
+# Run by hand, it only builds: the files are at the bottom of the run's page.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag has to be the version in Cargo.toml
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+
+  linux:
+    needs: version
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh packaging/linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.runner }}
+          path: dist/release/*
+          if-no-files-found: error
+
+  windows:
+    needs: version
+    # Built the way it's built at home: from Linux, with MinGW.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 zip
+      - run: rustup toolchain install stable --profile minimal -t x86_64-pc-windows-gnu && rustup default stable
+      - run: cargo build --locked --release --target x86_64-pc-windows-gnu
+      - run: sh packaging/windows.sh target/x86_64-pc-windows-gnu/release/madara.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/release/*
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Two for Windows, and six for each kind of processor on Linux.
+          ls -l files
+          test "$(ls files | wc -l)" = 14
+          (cd files && sha256sum -- * > SHA256SUMS)
+          awk -v v="${GITHUB_REF_NAME#v}" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Madara $GITHUB_REF_NAME" --notes-file notes.md files/*

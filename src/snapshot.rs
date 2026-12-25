@@ -1,0 +1,160 @@
+//! Every view drawn to a file, with made-up content: to look at the design without
+//! waiting for a song, a notification or a charger.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use crate::art::{self, Art, GLOW, SIZES};
+use crate::audio::Audio;
+use crate::draw::Painter;
+use crate::island::*;
+use crate::media::Track;
+use crate::settings::{Edge, K, Settings};
+use crate::toasts::Toast;
+
+fn picture(side: u32, a: [f32; 3], b: [f32; 3]) -> Vec<u8> {
+    let mix = |i: usize, t: f32| ((a[i] + (b[i] - a[i]) * t) * 255.0) as u8;
+    (0..side * side)
+        .flat_map(|i| {
+            let t = ((i % side) as f32 * 0.4 + (i / side) as f32 * 0.6) / side as f32;
+            [mix(2, t), mix(1, t), mix(0, t), 255]
+        })
+        .collect()
+}
+
+fn art(a: [f32; 3], b: [f32; 3], accent: [f32; 3]) -> Option<Arc<Art>> {
+    let copies = SIZES.map(art::pixels).iter().map(|&n| (n, picture(n, a, b))).collect();
+    Some(Arc::new(Art { copies, glow: picture(GLOW, a, b), accent }))
+}
+
+pub fn run(dir: &str) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(dir).unwrap();
+    let toast = |app: &str, title: &str, body: &str, icon| Toast {
+        app: app.into(),
+        app_id: String::new(),
+        title: title.into(),
+        body: body.into(),
+        icon,
+        at: Instant::now(),
+    };
+    let prefs = Painter::new(crate::prefs::CANVAS.0, crate::prefs::CANVAS.1, 1.0)?;
+    save(&format!("{dir}/settings.bmp"), &crate::prefs::snapshot(prefs, &Settings::default()));
+    for (style, floating, edge, scale) in [
+        ("pill", 1, Edge::Top, 2.0),
+        ("notch", 0, Edge::Top, 2.0),
+        ("real", 1, Edge::Top, 1.0),
+        ("left", 1, Edge::Left, 1.0),
+        ("right", 0, Edge::Right, 1.0),
+        ("bottom", 0, Edge::Bottom, 1.0),
+    ] {
+        art::SCALE.store((scale * 1000.0) as u32, std::sync::atomic::Ordering::Relaxed);
+        let mut set = Settings::default();
+        set.set(K::Floating, floating);
+        set.set(K::Edge, edge as i32);
+        // The time shows in one of the styles.
+        set.set(K::Clock, (style == "pill") as i32);
+        let mut i = Island::new(Painter::new(CANVAS.0, CANVAS.1, scale)?, set, Audio::silent());
+        i.power = Power { battery: true, percent: 97, plugged: true, saver: false };
+        let shot = |i: &mut Island, name: &str, view| {
+            i.show(view);
+            i.settle();
+            i.frame();
+            save(&format!("{dir}/{style}-{name}.bmp"), &i.p);
+        };
+        shot(&mut i, "0-idle", View::Pill);
+        shot(&mut i, "1-no-music", View::Open(Page::Music));
+        shot(&mut i, "2-no-toasts", View::Open(Page::Inbox));
+        i.set_track(Some(Track {
+            title: "Slow Tide Under Glass (Extended Night Version)".into(),
+            artist: "Harbor Lights".into(),
+            app: "Spotify".into(),
+            playing: true,
+            pos: 72.0,
+            at: Instant::now(),
+            rate: 1.0,
+            dur: 201.0,
+            can_seek: true,
+            art: art([0.13, 0.45, 0.52], [0.86, 0.72, 0.55], [0.35, 0.92, 1.0]),
+        }));
+        i.set_bars([0.5, 0.95, 0.65, 0.3]);
+        i.add_toasts(vec![
+            toast("Mail", "Your order has shipped", "Arriving Monday, 28 December", None),
+            toast("Discord", "Mina", "did you see the new build? 🎉 it's so much smoother now, honestly", None),
+            toast("Snipping Tool", "Screenshot copied to clipboard", "", art([0.9, 0.3, 0.3], [0.2, 0.5, 1.0], [1.0; 3])),
+        ]);
+        shot(&mut i, "3-playing", View::Pill);
+        shot(&mut i, "4-music", View::Open(Page::Music));
+        shot(&mut i, "5-inbox", View::Open(Page::Inbox));
+        shot(&mut i, "6-month", View::Open(Page::Month));
+        i.demo_lyrics("[00:55.00]Paper boats on the river tonight\n[01:05.00]Carry the city's borrowed light\n[01:11.00]And I'm still here, counting waves\n[01:14.00]Until the morning finds its way\n[01:18.00]Hold on to the quiet");
+        i.set.set(K::Lyrics, 1);
+        shot(&mut i, "6b-lyrics", View::Open(Page::Music));
+        shot(&mut i, "3b-line", View::Pill);
+        i.ring();
+        std::thread::sleep(std::time::Duration::from_millis(330));
+        shot(&mut i, "3c-bell", View::Pill);
+        i.show(View::Open(Page::Music)); // The bell above was heard.
+        i.show(View::Pill);
+        if style == "real" || style == "right" {
+            film(&mut i, &format!("{dir}/film-{style}"));
+        }
+        i.demo_lyrics("[01:00.00]one\n[01:20.00]two");
+        shot(&mut i, "3d-dots", View::Pill);
+        i.demo_day("Mom's birthday, call her before noon");
+        shot(&mut i, "6c-marked", View::Open(Page::Music));
+        shot(&mut i, "6d-day", View::Peek(Peek::Day));
+        i.show(View::Open(Page::Month));
+        i.demo_typing("Dentist at 3");
+        shot(&mut i, "6e-typing", View::Open(Page::Month));
+        shot(&mut i, "7-toast", View::Peek(Peek::Toast));
+        shot(&mut i, "8-song", View::Peek(Peek::Song));
+        shot(&mut i, "9-volume", View::Peek(Peek::Volume));
+        shot(&mut i, "10-power", View::Peek(Peek::Power));
+    }
+    Ok(())
+}
+
+/// The lyrics as they move from one line to the next, at rest and in the player, drawn the
+/// way the app does. A bell rings on the way.
+fn film(i: &mut Island, name: &str) {
+    for (kind, view) in [("open", View::Open(Page::Music)), ("rest", View::Pill)] {
+        i.show(view);
+        i.settle();
+        i.frame();
+        let start = Instant::now();
+        let (mut shots, mut words, mut spent) = (0, 0, 0.0);
+        while start.elapsed().as_secs_f32() < 7.5 {
+            if kind == "rest" && shots == 45 {
+                i.ring();
+            }
+            let before = Instant::now();
+            if i.frame().is_none() && i.frame_words().is_some() {
+                words += 1;
+                spent += before.elapsed().as_secs_f32() * 1000.0;
+            }
+            if start.elapsed().as_secs_f32() > shots as f32 * 0.075 {
+                save(&format!("{name}-{kind}-{shots:03}.bmp"), &i.p);
+                shots += 1;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(12));
+        }
+        println!("{name} {kind}: {words} frames of words, {:.2} ms each", spent / words.max(1) as f32);
+    }
+}
+
+/// Over a gray, like a window behind it.
+fn save(path: &str, p: &Painter) {
+    let (w, h) = (p.size.0 as usize, p.size.1 as usize);
+    let px = unsafe { std::slice::from_raw_parts(p.bits, w * h * 4) };
+    let mut out = Vec::with_capacity(54 + px.len());
+    out.extend(b"BM");
+    for v in [54 + px.len() as u32, 0, 54, 40, w as u32, (h as i32).wrapping_neg() as u32, 1 | 32 << 16] {
+        out.extend(v.to_le_bytes());
+    }
+    out.extend([0; 24]);
+    for c in px.as_chunks::<4>().0 {
+        let over = |v: u8, back: u32| (v as u32 + back * (255 - c[3] as u32) / 255).min(255) as u8;
+        out.extend([over(c[0], 150), over(c[1], 132), over(c[2], 120), 255]);
+    }
+    std::fs::write(path, out).unwrap();
+}
