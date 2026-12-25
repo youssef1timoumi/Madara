@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.1
+
+- The Windows app opens again: the 0.1.0 download closed as soon as it started.
+
+New here? Madara is a live island for the edge of your screen: music, lyrics that light up as they're sung, notifications and a calendar.
+
+**Windows 10 and 11:** download the `.exe` and open it. Nothing to install.
+**Linux:** `.deb` for Debian, Ubuntu and Mint; `.rpm` for Fedora and openSUSE; `.pkg.tar.zst` for Arch; `.apk` for Alpine; `.tar.gz` for the rest.
+
 ## 0.1.0
 
 The first release, for Windows and Linux.
