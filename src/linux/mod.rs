@@ -8,8 +8,10 @@ mod keys;
 pub mod media;
 pub mod net;
 pub mod prefs;
+pub mod sound;
 pub mod start;
 pub mod toasts;
+pub mod watch;
 pub mod when;
 mod window;
 

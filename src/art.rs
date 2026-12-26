@@ -29,7 +29,11 @@ pub fn decode(bytes: &[u8]) -> Option<Art> {
     if bytes.is_empty() {
         return None;
     }
-    let (mut copies, mut glow) = crate::sys::art::scaled(bytes)?;
+    let (copies, glow) = crate::sys::art::scaled(bytes)?;
+    Some(finish(copies, glow))
+}
+
+pub fn finish(mut copies: Copies, mut glow: Vec<u8>) -> Art {
     let accent = accent(&copies[1].1);
     for (side, px) in &mut copies {
         sharpen(px, *side as usize);
@@ -37,7 +41,7 @@ pub fn decode(bytes: &[u8]) -> Option<Art> {
     for _ in 0..3 {
         blur(&mut glow, GLOW as usize, 3);
     }
-    Some(Art { copies, glow, accent })
+    Art { copies, glow, accent }
 }
 
 pub type Copies = Vec<(u32, Vec<u8>)>;

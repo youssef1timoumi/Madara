@@ -27,13 +27,21 @@ pub enum K {
     /// How much later the lyrics come, for the song that plays: see [`ON_TIME`]. Kept in
     /// [`Timings`].
     Timing,
+    /// Only the island shows notifications, not Windows too.
+    Alone,
+    /// Who uses the microphone and the camera.
+    Eyes,
+    /// The page with the outputs.
+    Sound,
+    /// The battery's charge as a number in it.
+    Percent,
     /// Not kept in the file.
     Start,
     /// A button, not a setting.
     Center,
 }
 
-const KEPT: usize = 16;
+const KEPT: usize = 20;
 /// The timing that changes nothing: it counts tenths of a second from here.
 pub const ON_TIME: i32 = 150;
 /// Name in the file, value at first, and the most it can be.
@@ -54,6 +62,10 @@ const ALL: [(K, &str, i32, i32); KEPT] = [
     (K::Month, "calendar_page", 1, 1),
     (K::Lyrics, "lyrics", 0, 1),
     (K::Timing, "timing", ON_TIME, 2 * ON_TIME),
+    (K::Alone, "hide_windows_popups", 0, 1),
+    (K::Eyes, "microphone_and_camera", 1, 1),
+    (K::Sound, "sound_page", 1, 1),
+    (K::Percent, "battery_percentage", 0, 1),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

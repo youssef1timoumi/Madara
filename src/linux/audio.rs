@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 use libpulse_binding::callbacks::ListResult;
@@ -23,6 +24,8 @@ static LEVEL: AtomicU32 = AtomicU32::new(0);
 static MUTED: AtomicBool = AtomicBool::new(false);
 static CHANNELS: AtomicU32 = AtomicU32::new(2);
 static PEAK: AtomicU32 = AtomicU32::new(0);
+/// The microphones that are in use.
+static MICS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
 struct Pulse {
     mainloop: Mainloop,
@@ -117,6 +120,15 @@ impl Audio {
         });
     }
 
+    pub fn mute_mic(&self, on: bool) {
+        let mics = MICS.lock().unwrap().clone();
+        self.order(|c| {
+            for mic in mics {
+                c.introspect().set_source_mute_by_index(mic, on, None);
+            }
+        });
+    }
+
     pub fn peak(&self) -> f32 {
         if let Some(p) = self.pulse.borrow_mut().as_mut()
             && p.ear.is_none()
@@ -166,14 +178,18 @@ impl Pulse {
                     let context = unsafe { &mut *context };
                     let (inner, tell) = (at.clone(), tell.clone());
                     ask(context, tell.clone());
+                    ask_mics(context);
                     context.set_subscribe_callback(Some(Box::new(move |what, _, _| {
-                        if matches!(what, Some(Facility::Sink | Facility::Server))
-                            && let Some(context) = inner.upgrade()
-                        {
-                            ask(unsafe { &*context.as_ptr() }, tell.clone());
+                        let Some(context) = inner.upgrade() else { return };
+                        let context = unsafe { &*context.as_ptr() };
+                        match what {
+                            Some(Facility::Sink | Facility::Server) => ask(context, tell.clone()),
+                            Some(Facility::Source | Facility::SourceOutput) => ask_mics(context),
+                            _ => {}
                         }
                     })));
-                    context.subscribe(InterestMaskSet::SINK | InterestMaskSet::SERVER, |_| {});
+                    let mics = InterestMaskSet::SOURCE | InterestMaskSet::SOURCE_OUTPUT;
+                    context.subscribe(InterestMaskSet::SINK | InterestMaskSet::SERVER | mics, |_| {});
                 }
                 State::Failed => tell(Event::Device),
                 _ => {}
@@ -196,6 +212,36 @@ fn ask(context: &Context, tell: Tell) {
             LEVEL.store(level.to_bits(), Relaxed);
             MUTED.store(sink.mute, Relaxed);
             tell(Event::Volume { ours: false });
+        }
+    });
+}
+
+/// Reads who records from a microphone. What the speakers play can be recorded as well, which
+/// isn't listening.
+fn ask_mics(context: &Context) {
+    let (outputs, mut mics) = (context.introspect(), Vec::new());
+    context.introspect().get_source_info_list(move |source| match source {
+        ListResult::Item(s) if s.monitor_of_sink.is_none() => mics.push((s.index, s.mute)),
+        ListResult::Item(_) => {}
+        ListResult::End | ListResult::Error => {
+            let (mics, mut used, mut names) = (std::mem::take(&mut mics), Vec::new(), Vec::new());
+            outputs.get_source_output_info_list(move |output| match output {
+                ListResult::Item(o) => {
+                    let Some(mic) = mics.iter().find(|m| m.0 == o.source && !o.corked) else { return };
+                    let app = o.proplist.get_str("application.name").filter(|n| !n.is_empty());
+                    let app = app.or(o.name.as_ref().map(|n| n.to_string())).unwrap_or_else(|| "An app".into());
+                    if app != crate::NAME {
+                        used.push(*mic);
+                        names.push(app);
+                    }
+                }
+                ListResult::End | ListResult::Error => {
+                    let muted = !used.is_empty() && used.iter().all(|m| m.1);
+                    *MICS.lock().unwrap() = used.iter().map(|m| m.0).collect();
+                    let names = std::mem::take(&mut names);
+                    crate::watch::set(|now| (now.mic, now.muted) = (names, muted));
+                }
+            });
         }
     });
 }

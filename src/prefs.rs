@@ -2,6 +2,7 @@
 //! the rest of the time. Every change shows on the island at once.
 
 use std::cell::RefCell;
+use std::sync::atomic::Ordering;
 
 use crate::draw::Align::{Center, Left, Right};
 use crate::draw::Face::{Regular, Semibold};
@@ -10,7 +11,7 @@ use crate::settings::{K, ON_TIME, Settings};
 pub use crate::sys::prefs::refresh;
 use crate::sys::{Rect, start};
 
-pub const SIZE: (f32, f32) = (740.0, 532.0);
+pub const SIZE: (f32, f32) = (740.0, 620.0);
 const BACK: Color = Color(0.071, 0.071, 0.082, 1.0);
 const BLUE: Color = Color(0.36, 0.62, 1.0, 1.0);
 const LINE: f32 = 44.0;
@@ -26,6 +27,11 @@ enum Row {
 }
 use Row::*;
 
+/// Without a battery there's nothing to tell of one.
+fn has_place(row: &Row, battery: bool) -> bool {
+    battery || !matches!(row, Switch(K::Power | K::Percent, _))
+}
+
 type Card = (&'static str, &'static [Row]);
 
 const EDGES: &[(&str, i32)] = &[("Top", 0), ("Bottom", 1), ("Left", 2), ("Right", 3)];
@@ -39,25 +45,23 @@ const LEFT: &[Card] = &[
             Slider(K::Gap, "Distance from the edge", 24),
             Switch(K::Tint, "Colors from the cover"),
             Switch(K::Clock, "Show the time"),
+            Switch(K::Percent, "Battery percentage"),
         ],
     ),
-    (
-        "Place",
-        &[
-            Choice(K::Edge, "Edge", EDGES),
-            Buttons(K::Center, "Center it on", EDGES),
-        ],
-    ),
+    ("Pages", &[Switch(K::Inbox, "Notifications"), Switch(K::Month, "Calendar"), Switch(K::Sound, "Sound")]),
     ("Lyrics", &[Switch(K::Lyrics, "Show lyrics"), Step(K::Timing, "Timing of this song")]),
 ];
 const RIGHT: &[Card] = &[
     ("Pop up for", &[
         Switch(K::Toasts, "Notifications"),
+        #[cfg(windows)]
+        Switch(K::Alone, "Hide Windows' own pop-ups"),
         Switch(K::Songs, "Song changes"),
         Switch(K::Volume, "Volume"),
         Switch(K::Power, "Charging"),
+        Switch(K::Eyes, "Microphone and camera"),
     ]),
-    ("Pages", &[Switch(K::Inbox, "Notifications"), Switch(K::Month, "Calendar")]),
+    ("Place", &[Choice(K::Edge, "Edge", EDGES), Buttons(K::Center, "Center it on", EDGES)]),
     ("Behavior", &[
         Choice(K::Click, "Open when", &[("Pointed at", 0), ("Clicked", 1)]),
         Switch(K::FullScreen, "Hide in full screen"),
@@ -191,8 +195,17 @@ pub fn key(key: Key) {
 fn change(k: K, to: i32) {
     if k == K::Start {
         start::set_autostart(to != 0);
+    } else if k == K::Alone && to != 0 && crate::toasts::DENIED.load(Ordering::Relaxed) {
+        // They'd show nowhere: the user has to let the island read them first.
+        crate::sys::open("ms-settings:privacy-notifications".into());
     } else {
         crate::app::change(|set| {
+            // Notifications have to show somewhere.
+            match k {
+                K::Alone if to != 0 => set.set(K::Toasts, 1),
+                K::Toasts if to == 0 => set.set(K::Alone, 0),
+                _ => {}
+            }
             if k == K::Center {
                 set.set(K::Edge, to);
                 set.along = 0.5;
@@ -218,15 +231,17 @@ impl Prefs {
             return;
         }
         self.p.fill(r(0.0, 0.0, SIZE.0, SIZE.1), 0.0, BACK);
+        let battery = crate::sys::power().battery;
         let mut row = 0;
         for (x, w, cards) in [(20.0, 364.0, LEFT), (400.0, 320.0, RIGHT)] {
             let mut y = 12.0;
             for (name, rows) in cards {
+                let rows: Vec<&Row> = rows.iter().filter(|r| has_place(r, battery)).collect();
                 self.p.text(name, r(x + 4.0, y, w, 24.0), 12.5, Semibold, Left, white(0.55));
                 y += 28.0;
                 let card = r(x, y, w, rows.len() as f32 * LINE);
                 self.p.fill(card, 16.0, white(0.055));
-                for (i, item) in rows.iter().enumerate() {
+                for (i, item) in rows.into_iter().enumerate() {
                     let a = r(x, y, w, LINE);
                     if i > 0 {
                         self.p.fill(r(a.x + 16.0, a.y - 0.5, a.w - 32.0, 1.0), 0.0, white(0.06));
@@ -344,7 +359,7 @@ impl Prefs {
 
     /// The change a key makes: some go through the settings, others change one.
     fn key(&mut self, key: Key, set: &Settings, start: bool) -> Option<(K, i32)> {
-        let rows: Vec<&Row> = LEFT.iter().chain(RIGHT).flat_map(|c| c.1).collect();
+        let rows: Vec<&Row> = LEFT.iter().chain(RIGHT).flat_map(|c| c.1).filter(|r| has_place(r, crate::sys::power().battery)).collect();
         let n = rows.len();
         match key {
             Key::Before => self.focus = Some(self.focus.map_or(n - 1, |f| (f + n - 1) % n)),

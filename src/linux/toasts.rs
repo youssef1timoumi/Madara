@@ -158,13 +158,13 @@ fn shares() -> Vec<PathBuf> {
 }
 
 /// An installed app.
-struct Entry {
+pub(super) struct Entry {
     name: String,
-    icon: String,
+    pub icon: String,
 }
 
 impl Entry {
-    fn find(id: &str) -> Option<Self> {
+    pub fn find(id: &str) -> Option<Self> {
         if id.is_empty() || id.contains('/') {
             return None;
         }
@@ -176,7 +176,7 @@ impl Entry {
 }
 
 /// An icon's file, by its path or its name.
-fn find_icon(name: &str) -> Option<PathBuf> {
+pub(super) fn find_icon(name: &str) -> Option<PathBuf> {
     if let Some(path) = file(name) {
         return Some(path);
     }

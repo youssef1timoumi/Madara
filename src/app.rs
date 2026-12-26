@@ -9,7 +9,7 @@ use std::time::Instant;
 use crate::island::{self, Ask, CANVAS, Island, Page, Peek, View};
 use crate::settings::{K, Settings};
 use crate::sys::{self, Point, Rect, Window};
-use crate::{art, draw, lyrics, media, prefs, toasts, when};
+use crate::{art, draw, lyrics, media, prefs, sound, toasts, when};
 
 pub const T_CLOCK: usize = 1;
 pub const T_BARS: usize = 2;
@@ -27,6 +27,10 @@ pub enum Wake {
     Lyrics,
     Volume { ours: bool },
     Device,
+    /// Who uses the microphone or a camera.
+    Eyes,
+    /// What plays where.
+    Sounds,
 }
 
 /// What the keyboard does while a reason is typed.
@@ -73,6 +77,8 @@ pub fn with<T>(f: impl FnOnce(&mut App) -> T) -> Option<T> {
 /// Makes the island, and starts following what plays and what's told.
 pub fn start(win: Window) -> Result<(), String> {
     let to = win;
+    // Before the sound, which knows who listens.
+    crate::watch::start(move || to.send(Wake::Eyes));
     let audio = crate::audio::Audio::new(std::sync::Arc::new(move |e| {
         to.send(match e {
             crate::audio::Event::Volume { ours } => Wake::Volume { ours },
@@ -89,9 +95,10 @@ pub fn start(win: Window) -> Result<(), String> {
     island.settle();
     island.power = sys::power();
     island.marks = crate::marks::Marks::load();
-    toasts::ON.store(island.set.on(K::Toasts), Ordering::Relaxed);
+    follow(&island.set);
     let media = media::start(move || to.send(Wake::Track));
     toasts::start(move || to.send(Wake::Toasts));
+    sound::start(move || to.send(Wake::Sounds));
     let app = App {
         win,
         island,
@@ -116,6 +123,8 @@ pub fn start(win: Window) -> Result<(), String> {
 }
 
 pub fn stop() {
+    #[cfg(windows)]
+    sys::banners::end();
     APP.with(|a| a.borrow_mut().take());
 }
 
@@ -381,11 +390,13 @@ impl App {
         {
             // Pictures belong to the painter that made them.
             let (track, inbox) = (self.island.track.take(), std::mem::take(&mut self.island.inbox));
+            let sounds = self.island.take_sounds();
             self.island.set_track(None);
             self.island.add_toasts(Vec::new());
             self.island.p = p;
             self.island.set_track(track);
             self.island.add_toasts(inbox.into_iter().rev().collect());
+            self.island.set_sounds(sounds);
             // The cover again, at its new size.
             art::SCALE.store((scale * 1000.0) as u32, Ordering::Relaxed);
             let _ = self.media.send(media::Cmd::Sessions);
@@ -459,6 +470,17 @@ impl App {
                 }
                 self.island.dirty |= changed;
             }
+            Wake::Eyes => {
+                let now = crate::watch::NOW.lock().unwrap().clone();
+                // The dot is there either way, but words aren't hidden for more.
+                if self.island.watch(now) && !self.island.sings() {
+                    self.peek(Peek::Eyes);
+                }
+            }
+            Wake::Sounds => {
+                let now = sound::NOW.lock().unwrap().clone();
+                self.island.set_sounds(now);
+            }
             Wake::Device => {
                 self.island.audio.reopen();
                 self.island.dirty = true;
@@ -486,7 +508,7 @@ impl App {
     pub fn pointer_left(&mut self) {
         self.tracking = false;
         self.win.timer(T_ENTER, None);
-        self.win.timer(T_LEAVE, Some(280));
+        self.win.timer(T_LEAVE, Some(self.island.patience()));
         self.island.hover(None);
     }
 
@@ -494,9 +516,10 @@ impl App {
     #[cfg(windows)]
     pub fn pointer_lost(&mut self) {
         self.island.drag = None;
+        self.island.let_app_go();
         self.grab = None;
         self.let_go();
-        self.win.timer(T_LEAVE, Some(280));
+        self.win.timer(T_LEAVE, Some(self.island.patience()));
     }
 
     pub fn wheel(&mut self, notches: f32) {
@@ -531,6 +554,13 @@ impl App {
     }
 }
 
+/// Tells what listens for notifications what's wanted.
+fn follow(set: &Settings) {
+    #[cfg(windows)]
+    sys::banners::AWAY.store(set.on(K::Alone), Ordering::Relaxed);
+    toasts::ON.store(set.on(K::Toasts), Ordering::Relaxed);
+}
+
 /// The settings as they are.
 pub fn current() -> Settings {
     with(|a| a.island.set.clone()).unwrap_or_default()
@@ -549,7 +579,7 @@ pub fn change(f: impl FnOnce(&mut Settings)) {
         if set.get(K::Timing) != old.get(K::Timing) {
             a.island.keep_timing();
         }
-        toasts::ON.store(set.on(K::Toasts), Ordering::Relaxed);
+        follow(&set);
         if set.zoom() != old.zoom() {
             a.move_to_screen();
         }

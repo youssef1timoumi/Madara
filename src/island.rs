@@ -16,12 +16,18 @@ use crate::lyrics::{Found, Lyrics, Song};
 use crate::marks::{Day, Field, Marks};
 use crate::media::Track;
 use crate::settings::{Edge, K, ON_TIME, Settings, Timings};
+use crate::sound::{Do, order};
 use crate::sys::{self, Point, Rect};
 use crate::toasts::{self, Toast};
+use crate::watch::Use;
 use crate::when;
 
+#[path = "sound_page.rs"]
+mod sound_page;
+use sound_page::SoundPage;
+
 /// The window, large enough for every view and its shadow.
-pub const CANVAS: (f32, f32) = (440.0, 356.0);
+pub const CANVAS: (f32, f32) = (440.0, 392.0);
 
 const WIDE: f32 = 392.0;
 const EDGE: f32 = 20.0;
@@ -54,8 +60,15 @@ const MONTH: f32 = 230.0;
 /// What typing a reason adds to the calendar, and today's reminder to every page.
 const TYPING: f32 = 44.0;
 const REMINDER: f32 = 36.0;
+/// What the dots of a microphone or camera in use add to the pill, and how large they are.
+const EYES: f32 = 13.0;
+const EYE: f32 = 7.0;
+/// What saying by whom adds to every page.
+const USED: f32 = 36.0;
 /// Marked days.
 const RED: Color = Color(1.0, 0.42, 0.38, 1.0);
+const LISTENS: Color = Color(1.0, 0.8, 0.2, 1.0);
+const WATCHES: Color = Color(1.0, 0.27, 0.23, 1.0);
 const GREEN: Color = Color(0.30, 0.86, 0.46, 1.0);
 /// Kept in the list.
 const KEEP: usize = 20;
@@ -84,6 +97,7 @@ pub enum Page {
     Music,
     Inbox,
     Month,
+    Sound,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -94,6 +108,8 @@ pub enum Peek {
     Power,
     /// Today is a marked day.
     Day,
+    /// An app began to use the microphone or a camera.
+    Eyes,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -128,6 +144,14 @@ pub enum Act {
     Save,
     Remove,
     Reminder,
+    MuteMic,
+    /// An output, an app on one, and the volume of the picked app.
+    Output(usize),
+    App(usize),
+    AppLevel,
+    /// The icons an output can have, and one of them.
+    Kinds(usize),
+    Kind(usize),
 }
 
 /// What the window has to do for a click.
@@ -255,6 +279,9 @@ pub struct Island {
     pub set: Settings,
     pub audio: Audio,
     pub power: Power,
+    eyes: Use,
+    /// The app that began last to use one of them, and whether that's a camera.
+    began: (String, bool),
     pub track: Option<Track>,
     pub inbox: Vec<Toast>,
     pub marks: Marks,
@@ -291,6 +318,7 @@ pub struct Island {
     /// Its size changes because of a line, so its content keeps to its sides.
     lined: bool,
     icons: Vec<(Arc<Art>, Option<Picture>)>,
+    sounds: SoundPage,
     pics: Option<Pictures>,
 
     view: View,
@@ -342,6 +370,8 @@ impl Island {
             set,
             audio,
             power: Power::default(),
+            eyes: Use::default(),
+            began: Default::default(),
             track: None,
             inbox: Vec::new(),
             marks: Marks::default(),
@@ -365,6 +395,7 @@ impl Island {
             swap: 1.0,
             lined: false,
             icons: Vec::new(),
+            sounds: SoundPage::default(),
             pics: None,
             view: View::Pill,
             from: View::Pill,
@@ -420,6 +451,7 @@ impl Island {
         }
         self.sing();
         let closed = !matches!(self.view, View::Open(_));
+        let sounds = self.view == View::Open(Page::Sound);
         if let View::Open(page) = &mut view
             && std::mem::take(&mut self.missed)
         {
@@ -436,6 +468,13 @@ impl Island {
             self.turn = if view == self.from { (1.0 - self.turn).clamp(0.0, 1.0) } else { 0.0 };
             (self.from, self.view) = (self.view, view);
             (self.lined, self.swap) = (false, 1.0);
+        }
+        // What plays is looked at when it's about to be shown, and followed while it is.
+        if sounds != (view == View::Open(Page::Sound)) {
+            self.sounds.forget();
+            order(Do::Watch(!sounds));
+        } else if closed && matches!(view, View::Open(_)) && self.set.on(K::Sound) {
+            order(Do::Look);
         }
         self.retarget();
     }
@@ -725,9 +764,11 @@ impl Island {
         }
     }
 
-    /// Whether a notification only rings a bell, as it would hide the lyrics.
+    /// Whether a notification only shows its app's icon, as it would hide words. Songs
+    /// without lyrics have none, nor do long breaks.
     pub fn sings(&self) -> bool {
-        self.set.on(K::Lyrics) && self.track.as_ref().is_some_and(|t| t.playing)
+        let playing = self.track.as_ref().is_some_and(|t| t.playing);
+        self.set.on(K::Lyrics) && playing && words_soon(self.lines(), self.sung())
     }
 
     pub fn ring(&mut self) {
@@ -758,7 +799,8 @@ impl Island {
             return (DOTS, LINE_SIZE);
         }
         let w = self.laid(lyrics, *i).w * LINE_SIZE / BASE;
-        (w.min(LINE).ceil() + 1.0, LINE_SIZE * (LINE / w.max(1.0)).min(1.0))
+        let most = LINE - self.eyes_room().0;
+        (w.min(most).ceil() + 1.0, LINE_SIZE * (most / w.max(1.0)).min(1.0))
     }
 
     /// Each word lights up from its start to its end while it's sung, and rises a little.
@@ -889,6 +931,118 @@ impl Island {
         self.marks.save();
     }
 
+    // ---- Who listens and watches ----
+
+    /// Who uses the microphone and the camera now: whether an app only began to.
+    pub fn watch(&mut self, now: Use) -> bool {
+        let old = std::mem::replace(&mut self.eyes, now);
+        let new = |now: &[String], old: &[String]| now.iter().find(|n| !old.contains(n)).cloned();
+        let began = match (new(&self.eyes.cam, &old.cam), new(&self.eyes.mic, &old.mic)) {
+            (Some(app), _) => Some((app, true)),
+            (None, Some(app)) => Some((app, false)),
+            _ => None,
+        };
+        let news = began.is_some() && self.set.on(K::Eyes);
+        if let Some(began) = began {
+            self.began = began;
+        }
+        self.lined = self.view == View::Pill && self.turn >= 1.0;
+        self.retarget();
+        news
+    }
+
+    /// Whether the camera and the microphone are in use, as far as that's to be shown.
+    fn used(&self) -> (bool, bool) {
+        let on = self.set.on(K::Eyes);
+        (on && !self.eyes.cam.is_empty(), on && !self.eyes.mic.is_empty())
+    }
+
+    fn any_used(&self) -> bool {
+        self.used() != (false, false)
+    }
+
+    /// How much longer their dots make the pill: at its far end, or below an upright one.
+    fn eyes_room(&self) -> (f32, f32) {
+        let handle = self.track.is_none() && !self.set.on(K::Clock);
+        match (self.any_used() && !handle, self.upright() && !self.talks()) {
+            (false, _) => (0.0, 0.0),
+            (true, false) => (EYES, 0.0),
+            (true, true) => (0.0, EYES),
+        }
+    }
+
+    /// The dots, red for a camera and yellow for a microphone, which is hollow while muted.
+    fn eyes_at(&self, w: f32, h: f32) {
+        let (cam, mic) = self.used();
+        let n = cam as u8 + mic as u8;
+        // Side by side where it's wide and thin.
+        let room = self.eyes_room();
+        let (cx, cy, row) = match room {
+            (0.0, 0.0) => (w / 2.0, h / 2.0, !self.upright()),
+            (0.0, _) => (w / 2.0, h - 11.5, true),
+            _ if self.edge() == Some(Edge::Right) => (11.5, h / 2.0, false),
+            _ => (w - 11.5, h / 2.0, false),
+        };
+        let mut at = -(n.saturating_sub(1) as f32) * 5.5;
+        for (_, color, hollow) in [(cam, WATCHES, false), (mic, LISTENS, self.eyes.muted)].into_iter().filter(|d| d.0) {
+            let (x, y) = if row { (cx + at, cy) } else { (cx, cy + at) };
+            let a = r(x - EYE / 2.0, y - EYE / 2.0, EYE, EYE);
+            if hollow { self.p.outline(a.grow(-0.7), EYE / 2.0 - 0.7, 1.4, color) } else { self.p.fill(a, EYE / 2.0, color) }
+            at += 11.0;
+        }
+    }
+
+    fn mic_icon(&self) -> char {
+        if self.eyes.muted { '\u{F781}' } else { '\u{E720}' }
+    }
+
+    /// Who uses them, under every page, and a button that mutes the microphone.
+    fn used_by(&self, w: f32, h: f32, zones: &mut Vec<(R, Act)>) {
+        let a = r(EDGE - 4.0, h - 54.0, w - 2.0 * EDGE + 8.0, 30.0);
+        self.p.fill(a, 12.0, white(0.08));
+        let (cam, mic) = self.used();
+        let mut right = a.x + a.w - 10.0;
+        if mic {
+            let b = r(a.x + a.w - 70.0, a.y + 4.0, 66.0, 22.0);
+            let hot = self.hot == Some(Act::MuteMic);
+            self.p.fill(b, 9.0, white(if hot { 0.26 } else { 0.15 }));
+            let text = if self.eyes.muted { "Unmute" } else { "Mute" };
+            self.p.text(text, r(b.x, b.y - 0.5, b.w, b.h), 12.0, Semibold, Center, white(0.95));
+            zones.push((b, Act::MuteMic));
+            right = b.x - 8.0;
+        }
+        let each = (right - a.x - 10.0) / (cam as u8 + mic as u8).max(1) as f32;
+        let mut x = a.x + 10.0;
+        let all = [(cam, '\u{E722}', WATCHES, &self.eyes.cam), (mic, self.mic_icon(), LISTENS, &self.eyes.mic)];
+        for (_, icon, color, apps) in all.into_iter().filter(|u| u.0) {
+            self.p.icon(icon, r(x, a.y, 18.0, a.h), 13.0, color);
+            self.p.text(&apps.join(", "), r(x + 25.0, a.y - 0.5, each - 31.0, a.h), 12.5, Regular, Left, white(0.94));
+            x += each;
+        }
+    }
+
+    fn peek_eyes(&self, w: f32, h: f32) {
+        let (app, camera) = &self.began;
+        let muted = !camera && self.eyes.muted;
+        let (icon, color) = if *camera { ('\u{E722}', WATCHES) } else { (self.mic_icon(), LISTENS) };
+        let a = r(12.0, h / 2.0 - 17.0, 34.0, 34.0);
+        self.p.fill(a, 11.0, Color(color.0, color.1, color.2, 0.2));
+        self.p.icon(icon, a, 16.0, color);
+        let text = match (camera, muted) {
+            (true, _) => "is using the camera",
+            (false, false) => "is using the microphone",
+            (false, true) => "has the microphone, which is muted",
+        };
+        self.p.text(app, r(58.0, h / 2.0 - 19.0, w - 78.0, 20.0), 13.5, Semibold, Left, white(0.96));
+        self.p.text(text, r(58.0, h / 2.0, w - 78.0, 18.0), 12.0, Regular, Left, white(0.66));
+    }
+
+    /// What's under every page: how much taller it makes them.
+    fn under(&self) -> f32 {
+        let reminder = if self.marked_today() { REMINDER } else { 0.0 };
+        reminder + if self.any_used() { USED } else { 0.0 }
+    }
+
     pub fn marked_today(&self) -> bool {
         self.marks.get(self.today).is_some()
     }
@@ -901,6 +1055,7 @@ impl Island {
         let mut pages = vec![Page::Music];
         pages.extend(self.set.on(K::Inbox).then_some(Page::Inbox));
         pages.extend(self.set.on(K::Month).then_some(Page::Month));
+        pages.extend(self.set.on(K::Sound).then_some(Page::Sound));
         pages
     }
 
@@ -999,13 +1154,15 @@ impl Island {
             View::Peek(Peek::Volume) => (232.0, 38.0),
             View::Peek(Peek::Power) => (190.0, 38.0),
             View::Peek(Peek::Day) => (320.0, 58.0),
+            View::Peek(Peek::Eyes) => (300.0, 54.0),
             View::Open(page) => {
                 let page = match page {
                     Page::Music => MUSIC + self.lyrics_room(),
                     Page::Inbox => 66.0 + 50.0 * self.inbox.len().clamp(1, ROWS) as f32,
                     Page::Month => MONTH + if self.typing.is_some() { TYPING } else { 0.0 },
+                    Page::Sound => self.sounds.height(),
                 };
-                (WIDE, page + if self.marked_today() { REMINDER } else { 0.0 })
+                (WIDE, page + self.under())
             }
         }
     }
@@ -1032,6 +1189,12 @@ impl Island {
     }
 
     fn pill_size(&self) -> (f32, f32) {
+        let ((w, h), room) = (self.pill_alone(), self.eyes_room());
+        (w + room.0, h + room.1)
+    }
+
+    /// Without the dots.
+    fn pill_alone(&self) -> (f32, f32) {
         let clock = self.set.on(K::Clock);
         let long = self.time.chars().count() as f32 * 7.4;
         if self.talks() {
@@ -1183,8 +1346,13 @@ impl Island {
             self.inbox.insert(0, toast);
         }
         self.inbox.truncate(KEEP);
-        // Only pictures still shown stay loaded.
-        let shown: Vec<Arc<Art>> = self.inbox.iter().filter_map(|t| t.icon.clone()).collect();
+        self.load_icons();
+        self.retarget();
+    }
+
+    /// Only pictures still shown stay loaded.
+    fn load_icons(&mut self) {
+        let shown: Vec<Arc<Art>> = self.inbox.iter().filter_map(|t| t.icon.as_ref()).chain(self.sounds.arts()).cloned().collect();
         self.icons.retain(|(a, _)| shown.iter().any(|s| Arc::ptr_eq(a, s)));
         for art in shown {
             if !self.icons.iter().any(|(a, _)| Arc::ptr_eq(a, &art)) {
@@ -1193,7 +1361,6 @@ impl Island {
                 self.icons.push((art, bitmap));
             }
         }
-        self.retarget();
     }
 
     pub fn peek(&mut self, peek: Peek) {
@@ -1210,6 +1377,7 @@ impl Island {
             Peek::Volume => 1.4,
             Peek::Power => 2.4,
             Peek::Day => 8.0,
+            Peek::Eyes => 3.0,
         };
         self.peek_until = Some(Instant::now() + Duration::from_secs_f32(secs));
         self.show(View::Peek(peek));
@@ -1218,7 +1386,7 @@ impl Island {
     pub fn hover(&mut self, at: Option<(f32, f32)>) {
         self.mouse = at;
         if let (Some(at), Some(drag)) = (at, self.drag) {
-            self.pull(drag, at.0);
+            self.pull(drag, at);
         }
         let hot = at.and_then(|at| self.zone(at));
         if hot != self.hot {
@@ -1231,12 +1399,17 @@ impl Island {
         self.zones.iter().rev().find(|(z, _)| z.has(at)).map(|z| z.1)
     }
 
-    fn pull(&mut self, act: Act, x: f32) {
+    fn pull(&mut self, act: Act, at: (f32, f32)) {
+        if let Act::App(_) = act {
+            return self.carry_app(at);
+        }
+        let x = at.0;
         let Some((zone, _)) = self.zones.iter().find(|z| z.1 == act) else { return };
         let part = ((x - zone.x) / zone.w).clamp(0.0, 1.0);
         match act {
             Act::Seek => self.seek = part,
             Act::Volume => self.audio.set(part),
+            Act::AppLevel => self.set_app_level(part),
             _ => {}
         }
         self.dirty = true;
@@ -1244,9 +1417,10 @@ impl Island {
 
     pub fn press(&mut self, at: (f32, f32)) {
         self.hover(Some(at));
-        if let Some(act @ (Act::Seek | Act::Volume)) = self.hot {
+        if let Some(act @ (Act::Seek | Act::Volume | Act::App(_) | Act::AppLevel)) = self.hot {
             self.drag = Some(act);
-            self.pull(act, at.0);
+            self.hold_app(at);
+            self.pull(act, at);
         }
     }
 
@@ -1254,6 +1428,10 @@ impl Island {
         use crate::media::Cmd;
         self.dirty = true;
         if let Some(drag) = self.drag.take() {
+            if let Act::App(i) = drag {
+                self.drop_app(i, at);
+                return None;
+            }
             let track = self.track.as_mut()?;
             if drag != Act::Seek {
                 return None;
@@ -1264,7 +1442,7 @@ impl Island {
             return Some(Ask::Media(Cmd::Seek(to)));
         }
         match self.view {
-            View::Pill | View::Peek(Peek::Song | Peek::Volume | Peek::Power) => {
+            View::Pill | View::Peek(Peek::Song | Peek::Volume | Peek::Power | Peek::Eyes) => {
                 self.show(View::Open(self.page));
                 return None;
             }
@@ -1364,17 +1542,30 @@ impl Island {
                 self.pick_day(self.today);
                 Some(Ask::Type)
             }
-            Act::Seek | Act::Volume => None,
+            Act::MuteMic => {
+                // Shown at once; what became of it follows.
+                self.eyes.muted = !self.eyes.muted;
+                self.audio.mute_mic(self.eyes.muted);
+                None
+            }
+            act @ (Act::Output(_) | Act::Kinds(_) | Act::Kind(_)) => {
+                self.press_sounds(act);
+                None
+            }
+            Act::Seek | Act::Volume | Act::App(_) | Act::AppLevel => None,
         }
     }
 
     /// Whether a press here takes hold of the island itself, not of something in it.
     pub fn grabs(&self) -> bool {
-        self.hot.is_none()
+        matches!(self.hot, None | Some(Act::Output(_)))
     }
 
     /// The wheel turns the pages, or the volume over the pill and the volume's slider.
     pub fn wheel(&mut self, notches: f32) {
+        if self.wheel_sounds(notches) {
+            return;
+        }
         if let View::Open(page) = self.view
             && !matches!(self.hot, Some(Act::Volume | Act::Mute))
         {
@@ -1528,17 +1719,22 @@ impl Island {
             View::Peek(Peek::Volume) => self.peek_volume(w, h),
             View::Peek(Peek::Power) => self.peek_power(w, h),
             View::Peek(Peek::Day) => self.peek_day(w, h),
+            View::Peek(Peek::Eyes) => self.peek_eyes(w, h),
             View::Open(page) => {
                 let full = h;
-                let h = if self.marked_today() { h - REMINDER } else { h };
+                let h = h - self.under();
                 self.header(w, page, zones);
                 match page {
                     Page::Music => self.music(w, zones),
                     Page::Inbox => self.inbox(w, h, zones),
                     Page::Month => self.month(w, zones),
+                    Page::Sound => self.sound_page(w, zones),
                 }
                 if self.marked_today() {
                     self.reminder(w, full, zones);
+                }
+                if self.any_used() {
+                    self.used_by(w, h + USED, zones);
                 }
                 self.dots(w, full, page, zones);
             }
@@ -1607,6 +1803,7 @@ impl Island {
         let side = self.cover_side();
         // At the right edge the lines grow away from it, too.
         let x = if self.edge() == Some(Edge::Right) { w - side - COVER } else { side };
+        let h = h - self.eyes_room().1;
         let y = if self.set.on(K::Clock) { (THICK - COVER) / 2.0 } else { (h - COVER) / 2.0 };
         r(x, y, COVER, COVER)
     }
@@ -1622,7 +1819,8 @@ impl Island {
             self.write_line(&line.0, line.1, &Pen { at, size, time, lit: LIT, dim: DIM, entered });
         };
         // A longer line that leaves doesn't run under the bell.
-        let bell = if self.bell.is_some() { BELL + 8.0 } else { 0.0 };
+        let eyes = self.eyes_room().0;
+        let bell = if self.bell.is_some() { BELL + 8.0 } else { 0.0 } + eyes;
         self.p.clip(r(if right { bell } else { 0.0 }, 0.0, (w - bell).max(0.0), h));
         if let Some(last) = self.last.as_ref().filter(|_| self.swap < 0.4) {
             self.p.alpha.set(alpha * (1.0 - self.swap / 0.4));
@@ -1635,15 +1833,16 @@ impl Island {
         self.p.unclip();
         if let Some(since) = self.bell {
             let t = since.elapsed().as_secs_f32();
-            let x = if right { 10.0 } else { w - 10.0 - BELL + 4.0 };
+            let x = if right { 10.0 + eyes } else { w - 10.0 - BELL + 4.0 - eyes };
             let a = r(x, h / 2.0 - 11.0, 22.0, 22.0);
             // It swings from its top: twice, and once more to be sure.
             let swing = t % 1.7;
             let turn = 20.0 * (swing * 19.0).sin() * (-2.6 * swing).exp();
             let shown = smooth(t / 0.25) * smooth((RINGS - t) / 0.25);
             self.p.alpha.set(alpha * shown);
-            self.p.warped((a.x + 11.0, a.y + 4.0), 0.6 + 0.4 * shown, turn, || {
-                self.p.icon('\u{EA8F}', a, 15.0, Color(1.0, 0.8, 0.32, 1.0));
+            self.p.warped((a.x + 11.0, a.y + 2.0), 0.6 + 0.4 * shown, turn, || match self.inbox.first() {
+                Some(t) => self.app_icon(t.icon.as_ref(), &t.app, a),
+                None => self.p.icon('\u{EA8F}', a, 15.0, Color(1.0, 0.8, 0.32, 1.0)),
             });
             self.p.alpha.set(alpha);
         }
@@ -1660,6 +1859,8 @@ impl Island {
         if self.track.is_some() {
             self.pill_line(w, h);
         }
+        self.eyes_at(w, h);
+        let (w, h) = (w - self.eyes_room().0, h - self.eyes_room().1);
         if !self.set.on(K::Clock) || self.talks() {
             return;
         }
@@ -1680,19 +1881,23 @@ impl Island {
         self.row(t, r(14.0, 0.0, w - 32.0, h));
     }
 
+    /// An app's icon, or its first letter.
+    fn app_icon(&self, art: Option<&Arc<Art>>, app: &str, a: R) {
+        let bitmap = art.and_then(|i| self.icons.iter().find(|(a, _)| Arc::ptr_eq(a, i)));
+        match bitmap.and_then(|b| b.1.as_ref()) {
+            Some(b) => self.p.image(b, a, a.h * 0.27),
+            None => {
+                self.p.fill(a, a.h * 0.29, white(0.13));
+                let first: String = app.chars().next().into_iter().flat_map(char::to_uppercase).collect();
+                self.p.text(&first, a, a.h * 0.47, Semibold, Center, white(0.9));
+            }
+        }
+    }
+
     /// A notification: its app's icon, the title over the text, and when.
     fn row(&self, t: &Toast, a: R) {
         let (_, cy) = a.mid();
-        let icon = r(a.x, cy - 17.0, 34.0, 34.0);
-        let bitmap = t.icon.as_ref().and_then(|i| self.icons.iter().find(|(a, _)| Arc::ptr_eq(a, i)));
-        match bitmap.and_then(|b| b.1.as_ref()) {
-            Some(b) => self.p.image(b, icon, 9.0),
-            None => {
-                self.p.fill(icon, 10.0, white(0.13));
-                let first: String = t.app.chars().next().into_iter().flat_map(char::to_uppercase).collect();
-                self.p.text(&first, icon, 16.0, Semibold, Center, white(0.9));
-            }
-        }
+        self.app_icon(t.icon.as_ref(), &t.app, r(a.x, cy - 17.0, 34.0, 34.0));
         let x = a.x + 46.0;
         let right = a.x + a.w;
         let age = 34.0;
@@ -1746,8 +1951,13 @@ impl Island {
 
     fn header(&self, w: f32, page: Page, zones: &mut Vec<(R, Act)>) {
         let y = 14.0;
-        if page == Page::Inbox {
-            self.p.text("Notifications", r(EDGE + 2.0, y, 160.0, 18.0), 13.0, Semibold, Left, white(0.95));
+        let name = match page {
+            Page::Inbox => "Notifications",
+            Page::Sound => "Sound",
+            _ => "",
+        };
+        if !name.is_empty() {
+            self.p.text(name, r(EDGE + 2.0, y, 160.0, 18.0), 13.0, Semibold, Left, white(0.95));
         }
         let gear = r(w - EDGE - 21.0, y - 2.0, 22.0, 22.0);
         let hot = self.hot == Some(Act::Settings);
@@ -1758,22 +1968,47 @@ impl Island {
         zones.push((gear, Act::Settings));
         let mut right = gear.x - 9.0;
         if self.power.battery {
-            let b = r(right - 24.0, y + 4.0, 21.0, 10.5);
+            let number = self.set.on(K::Percent);
+            let (long, high) = if number { (27.0, 14.0) } else { (21.0, 10.5) };
+            let b = r(right - 3.0 - long, y + 9.2 - high / 2.0, long, high);
             let c = match self.power {
                 Power { plugged: true, .. } => GREEN,
                 Power { percent: 0..=20, .. } => Color(1.0, 0.35, 0.32, 1.0),
                 _ => white(0.9),
             };
-            self.p.outline(b, 3.4, 1.0, white(0.4));
-            self.p.fill(r(b.x + b.w + 1.4, b.y + 3.2, 1.6, 4.0), 0.8, white(0.4));
-            let full = (b.w - 4.0) * self.power.percent as f32 / 100.0;
-            self.p.fill(r(b.x + 2.0, b.y + 2.0, full.max(2.0), b.h - 4.0), 1.8, c);
-            right -= 33.0;
+            self.p.fill(r(b.x + b.w + 1.4, b.mid().1 - 2.0, 1.6, 4.0), 0.8, white(0.4));
+            if number {
+                self.charge(b, c);
+            } else {
+                self.p.outline(b, 3.4, 1.0, white(0.4));
+                let full = (b.w - 4.0) * self.power.percent as f32 / 100.0;
+                self.p.fill(r(b.x + 2.0, b.y + 2.0, full.max(2.0), b.h - 4.0), 1.8, c);
+            }
+            right -= long + 12.0;
         }
         self.p.text(&self.time, r(right - 90.0, y, 90.0, 18.0), 12.5, Semibold, Right, white(0.95));
         let right = right - self.p.measure(&self.time, 12.5, Semibold) - 8.0;
         let date = when::date(&when::of(self.today), "ddd d MMM");
         self.p.text(&date, r(right - 110.0, y, 110.0, 18.0), 12.5, Regular, Right, white(0.62));
+    }
+
+    /// A battery filled as far as it's charged, with the number in it: dark over what's
+    /// full, and white over the rest.
+    fn charge(&self, b: R, c: Color) {
+        let text = self.power.percent.to_string();
+        let full = b.w * self.power.percent.min(100) as f32 / 100.0;
+        let place = r(b.x - 4.0, b.y - 0.5, b.w + 8.0, b.h);
+        for (part, back, ink) in [
+            (r(b.x + full, b.y - 1.0, b.w - full, b.h + 2.0), white(0.26), white(1.0)),
+            (r(b.x, b.y - 1.0, full, b.h + 2.0), c, Color(0.0, 0.0, 0.0, 0.92)),
+        ] {
+            if part.w > 0.0 {
+                self.p.clip(part);
+                self.p.fill(b, 4.4, back);
+                self.p.text(&text, place, 10.5, Semibold, Center, ink);
+                self.p.unclip();
+            }
+        }
     }
 
     fn dots(&self, w: f32, h: f32, page: Page, zones: &mut Vec<(R, Act)>) {
@@ -2118,6 +2353,14 @@ fn chip(cover: R) -> R {
     r(cover.x + cover.w - gap - 25.0, cover.y + cover.h - gap - 19.0, 25.0, 19.0)
 }
 
+/// Whether words are shown at `t`, or would be before a notification that comes then is gone.
+fn words_soon(lines: &[crate::lyrics::Line], t: f64) -> bool {
+    let next = lines.partition_point(|l| l.show <= t);
+    let now = next.checked_sub(1).map(|i| &lines[i]);
+    now.is_some_and(|l| !l.words.is_empty())
+        || lines[next..].iter().find(|l| !l.words.is_empty()).is_some_and(|l| l.show - t < RINGS as f64)
+}
+
 /// The edge nearest to a point, how far along it that is (0 to 1), and how near.
 fn nearest_edge(work: &Rect, x: f32, y: f32) -> (Edge, f32, f32) {
     let [left, top, right, bottom] = [work.left, work.top, work.right, work.bottom].map(|v| v as f32);
@@ -2135,6 +2378,20 @@ fn nearest_edge(work: &Rect, x: f32, y: f32) -> (Edge, f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notifications_only_make_way_for_words() {
+        use crate::lyrics::{Line, Word};
+        let line = |at: f64, end: f64, words: usize| {
+            let words = vec![Word { at, end, text: "la".into() }; words];
+            Line { at, end, show: at, words }
+        };
+        assert!(!words_soon(&[], 10.0));
+        // An intro, a line, a break, a line, and the rest without words.
+        let song = [line(0.0, 20.0, 0), line(20.0, 24.0, 1), line(25.0, 60.0, 0), line(60.0, 64.0, 1), line(65.0, 200.0, 0)];
+        let at = [5.0, 16.0, 22.0, 30.0, 56.0, 62.0, 70.0].map(|t| words_soon(&song, t));
+        assert_eq!(at, [false, true, true, false, true, true, false]);
+    }
 
     #[test]
     fn the_nearest_edge() {

@@ -3,10 +3,12 @@
 use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
-use windows::Win32::UI::Shell::SHCreateMemStream;
-use windows::core::{Interface, Result};
+use windows::Win32::Foundation::SIZE;
+use windows::Win32::Graphics::Gdi::{DeleteObject, HPALETTE};
+use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SHCreateMemStream, SIIGBF_ICONONLY};
+use windows::core::{HSTRING, Interface, Result};
 
-use crate::art::{Copies, GLOW, SIZES, margin, pixels};
+use crate::art::{Art, Copies, GLOW, SIZES, margin, pixels};
 
 /// Larger than any sensible cover: past this the picture is skipped, not read.
 const MAX_BYTES: u64 = 24 << 20;
@@ -36,13 +38,32 @@ unsafe fn read_scaled(bytes: &[u8]) -> Result<(Copies, Vec<u8>)> {
         let stream = SHCreateMemStream(Some(bytes)).ok_or_else(windows::core::Error::from_thread)?;
         let frame =
             wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?.GetFrame(0)?;
+        scale(&wic, &frame.cast()?)
+    }
+}
+
+/// The icon Windows shows for an app or a program, by its place in the shell.
+pub fn of_app(place: &str) -> Option<Art> {
+    let picture = || unsafe {
+        let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(place), None)?;
+        let bitmap = item.GetImage(SIZE { cx: 128, cy: 128 }, SIIGBF_ICONONLY)?;
+        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let copied = wic.CreateBitmapFromHBITMAP(bitmap, HPALETTE::default(), WICBitmapUsePremultipliedAlpha);
+        let _ = DeleteObject(bitmap.into());
+        scale(&wic, &copied?.cast()?)
+    };
+    picture().ok().map(|p| crate::art::finish(p.0, p.1))
+}
+
+unsafe fn scale(wic: &IWICImagingFactory, frame: &IWICBitmapSource) -> Result<(Copies, Vec<u8>)> {
+    unsafe {
         let (mut w, mut h) = (0, 0);
         frame.GetSize(&mut w, &mut h)?;
         // The middle square: video thumbnails are wide.
         let side = w.min(h).max(1) as i32;
         let square = WICRect { X: (w as i32 - side) / 2, Y: (h as i32 - side) / 2, Width: side, Height: side };
         let clip = wic.CreateBitmapClipper()?;
-        clip.Initialize(&frame, &square)?;
+        clip.Initialize(frame, &square)?;
         let at = |clip: &IWICBitmapClipper, size: u32| -> Result<Vec<u8>> {
             let scaler = wic.CreateBitmapScaler()?;
             scaler.Initialize(clip, size, size, WICBitmapInterpolationModeHighQualityCubic)?;
@@ -67,7 +88,7 @@ unsafe fn read_scaled(bytes: &[u8]) -> Result<(Copies, Vec<u8>)> {
             let inner = side - 2 * gap;
             let part = WICRect { X: square.X + gap, Y: square.Y + gap, Width: inner, Height: inner };
             clip = wic.CreateBitmapClipper()?;
-            clip.Initialize(&frame, &part)?;
+            clip.Initialize(frame, &part)?;
         }
         let copies = SIZES.map(pixels).iter().map(|&n| Ok((n, at(&clip, n)?))).collect::<Result<_>>()?;
         Ok((copies, at(&clip, GLOW)?))

@@ -127,6 +127,11 @@ impl Audio {
         }
     }
 
+    /// The microphones that are in use.
+    pub fn mute_mic(&self, on: bool) {
+        super::watch::mute(on);
+    }
+
     /// Nobody asks how loud it is for now, which costs nothing here.
     pub fn rest(&self) {}
 

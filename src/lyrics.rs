@@ -225,6 +225,10 @@ fn unison(song: &Song) -> Result<Option<(Vec<Raw>, Credit)>> {
         Some((by, title)) => (clean(by), clean(title)),
         None => (artist(&song.artist), clean(&song.title)),
     };
+    if by.is_empty() || title.is_empty() {
+        // It needs both.
+        return Ok(None);
+    }
     let path = format!("/lyrics?song={}&artist={}&duration={}", encode(&title), encode(&by), song.dur.round());
     let Some(json) = get("unison.betterlyrics.org", &path)? else { return Ok(None) };
     let answer: Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;

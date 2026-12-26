@@ -31,6 +31,8 @@ const WM_DEVICE: u32 = WM_APP + 4;
 const WM_TRAY: u32 = WM_APP + 5;
 const WM_BAR: u32 = WM_APP + 6;
 const WM_LYRICS: u32 = WM_APP + 7;
+const WM_EYES: u32 = WM_APP + 20;
+const WM_SOUNDS: u32 = WM_APP + 21;
 
 thread_local! {
     /// The window that had the keyboard before a reason was typed.
@@ -54,6 +56,8 @@ impl Window {
             Wake::Lyrics => (WM_LYRICS, 0),
             Wake::Volume { ours } => (WM_VOLUME, ours as usize),
             Wake::Device => (WM_DEVICE, 0),
+            Wake::Eyes => (WM_EYES, 0),
+            Wake::Sounds => (WM_SOUNDS, 0),
         };
         unsafe {
             let _ = PostMessageW(Some(self.0), msg, WPARAM(w), LPARAM(0));
@@ -232,6 +236,8 @@ fn point(lp: LPARAM) -> (f32, f32) {
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_DESTROY => unsafe { PostQuitMessage(0) },
+        // The app may not start with Windows the next time.
+        WM_ENDSESSION if wp.0 != 0 => super::banners::end(),
         WM_TRAY => match lp.0 as u32 {
             WM_RBUTTONUP | WM_CONTEXTMENU => menu(hwnd),
             WM_LBUTTONUP => {
@@ -305,6 +311,12 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         }
         WM_DEVICE => {
             with(|a| a.wake(Wake::Device));
+        }
+        WM_EYES => {
+            with(|a| a.wake(Wake::Eyes));
+        }
+        WM_SOUNDS => {
+            with(|a| a.wake(Wake::Sounds));
         }
         WM_MOUSEMOVE => {
             let mut t = TRACKMOUSEEVENT {
@@ -404,7 +416,14 @@ fn clipboard(hwnd: HWND) -> Option<String> {
 
 /// Starts an app from its id.
 pub fn open_app(id: String) {
-    open(format!(r"shell:AppsFolder\{id}"));
+    std::thread::spawn(move || {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        if !super::front::raise(&id) {
+            open(format!(r"shell:AppsFolder\{id}"));
+        }
+    });
 }
 
 /// Opens a link.

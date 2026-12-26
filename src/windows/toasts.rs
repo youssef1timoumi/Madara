@@ -14,6 +14,7 @@ use windows::UI::Notifications::{KnownNotificationBindings, NotificationKinds, U
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::{Interface, Result};
 
+use super::banners;
 use crate::toasts::{DENIED, NEW, ON, Toast};
 
 /// How often to see whether anything came in, which takes microseconds (see [`Store`]).
@@ -32,6 +33,8 @@ pub fn start(arrived: impl Fn() + Send + 'static) {
         if let Err(e) = run(arrived) {
             crate::log(&format!("notifications: {e}"));
             DENIED.store(true, Ordering::Relaxed);
+            // Nothing shows them here now.
+            banners::keep(false);
         }
     });
 }
@@ -41,12 +44,18 @@ fn run(arrived: impl Fn()) -> Result<()> {
     if listener.RequestAccessAsync()?.join()? != Access::Allowed {
         crate::log("notifications: not allowed in Windows' privacy settings");
         DENIED.store(true, Ordering::Relaxed);
-        return Ok(());
+        banners::keep(false);
+        while listener.GetAccessStatus()? != Access::Allowed {
+            std::thread::sleep(BLIND);
+        }
+        DENIED.store(false, Ordering::Relaxed);
     }
     let mut store = Store::new();
     let mut seen: Option<HashSet<u32>> = None;
     loop {
-        if ON.load(Ordering::Relaxed) {
+        let (on, away) = (ON.load(Ordering::Relaxed), banners::AWAY.load(Ordering::Relaxed));
+        banners::keep(on);
+        if on {
             let now = listener.GetNotificationsAsync(NotificationKinds::Toast)?.join()?;
             let ids: HashSet<u32> = (&now).into_iter().filter_map(|n| n.Id().ok()).collect();
             // Those from before the app started aren't news.
@@ -66,11 +75,11 @@ fn run(arrived: impl Fn()) -> Result<()> {
             seen = None;
         }
         let listed = Instant::now();
-        let on = ON.load(Ordering::Relaxed);
         loop {
             std::thread::sleep(LOOK);
             let late = if store.known() { ANYWAY } else { BLIND };
-            if ON.load(Ordering::Relaxed) != on || (on && (store.changed() || listed.elapsed() > late)) {
+            let changed = ON.load(Ordering::Relaxed) != on || banners::AWAY.load(Ordering::Relaxed) != away;
+            if changed || (on && (store.changed() || listed.elapsed() > late)) {
                 break;
             }
         }

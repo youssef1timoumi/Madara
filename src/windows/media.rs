@@ -297,7 +297,7 @@ fn read(
     Ok(Some(track))
 }
 
-fn app_name(id: &HSTRING) -> String {
+pub(super) fn app_name(id: &HSTRING) -> String {
     let named = AppInfo::GetFromAppUserModelId(id).and_then(|a| a.DisplayInfo()?.DisplayName());
     match named {
         Ok(name) if !name.is_empty() => name.to_string(),

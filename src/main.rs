@@ -13,6 +13,7 @@ mod marks;
 mod media;
 mod prefs;
 mod settings;
+mod sound;
 #[cfg(feature = "snapshot")]
 mod snapshot;
 #[cfg(unix)]
@@ -22,6 +23,7 @@ mod sys;
 #[path = "windows/mod.rs"]
 mod sys;
 mod toasts;
+mod watch;
 mod when;
 
 use std::io::Write;
@@ -51,7 +53,11 @@ fn main() {
     if let Some(code) = sys::helper() {
         std::process::exit(code);
     }
-    std::panic::set_hook(Box::new(|p| log(&format!("crash: {p}"))));
+    std::panic::set_hook(Box::new(|p| {
+        log(&format!("crash: {p}"));
+        #[cfg(windows)]
+        sys::banners::end();
+    }));
     #[cfg(feature = "snapshot")]
     if let Some(dir) = std::env::args().skip_while(|a| a != "--snapshot").nth(1) {
         snapshot::run(&dir).expect("snapshot");

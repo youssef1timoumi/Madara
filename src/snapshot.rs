@@ -39,6 +39,13 @@ pub fn run(dir: &str) -> Result<(), Box<dyn std::error::Error>> {
     };
     let prefs = Painter::new(crate::prefs::CANVAS.0, crate::prefs::CANVAS.1, 1.0)?;
     save(&format!("{dir}/settings.bmp"), &crate::prefs::snapshot(prefs, &Settings::default()));
+    let icons = Painter::new(crate::prefs::CANVAS.0, 60.0, 2.0)?;
+    icons.begin(crate::sys::Rect { left: 0, top: 0, right: icons.size.0, bottom: icons.size.1 })?;
+    for (n, kind) in crate::sound::KINDS.into_iter().enumerate() {
+        icons.icon(kind, crate::draw::r(10.0 + 50.0 * n as f32, 10.0, 40.0, 40.0), 28.0, crate::draw::white(1.0));
+    }
+    icons.end()?;
+    save(&format!("{dir}/kinds.bmp"), &icons);
     for (style, floating, edge, scale) in [
         ("pill", 1, Edge::Top, 2.0),
         ("notch", 0, Edge::Top, 2.0),
@@ -83,6 +90,9 @@ pub fn run(dir: &str) -> Result<(), Box<dyn std::error::Error>> {
             toast("Snipping Tool", "Screenshot copied to clipboard", "", art([0.9, 0.3, 0.3], [0.2, 0.5, 1.0], [1.0; 3])),
         ]);
         shot(&mut i, "3-playing", View::Pill);
+        i.watch(crate::watch::Use { mic: vec!["Discord".into()], cam: vec!["Discord".into()], muted: false });
+        shot(&mut i, "3a-dots", View::Pill);
+        i.watch(Default::default());
         shot(&mut i, "4-music", View::Open(Page::Music));
         shot(&mut i, "5-inbox", View::Open(Page::Inbox));
         shot(&mut i, "6-month", View::Open(Page::Month));
@@ -106,6 +116,59 @@ pub fn run(dir: &str) -> Result<(), Box<dyn std::error::Error>> {
         i.show(View::Open(Page::Month));
         i.demo_typing("Dentist at 3");
         shot(&mut i, "6e-typing", View::Open(Page::Month));
+        let use_of = |mic: &[&str], cam: &[&str], muted| crate::watch::Use {
+            mic: mic.iter().map(|s| s.to_string()).collect(),
+            cam: cam.iter().map(|s| s.to_string()).collect(),
+            muted,
+        };
+        i.watch(use_of(&["Discord"], &[], false));
+        shot(&mut i, "11-mic", View::Peek(Peek::Eyes));
+        i.watch(use_of(&["Discord"], &["Brave Browser"], true));
+        shot(&mut i, "12-cam", View::Peek(Peek::Eyes));
+        shot(&mut i, "13-used", View::Open(Page::Music));
+        shot(&mut i, "14-used-month", View::Open(Page::Month));
+        shot(&mut i, "15-dots-line", View::Pill);
+        let track = i.track.clone();
+        i.set.set(K::Lyrics, 0);
+        shot(&mut i, "16-dots", View::Pill);
+        i.set_track(None);
+        shot(&mut i, "17-dots-idle", View::Pill);
+        i.set_track(track);
+        i.watch(use_of(&[], &[], false));
+        let power = std::mem::take(&mut i.power);
+        shot(&mut i, "18-no-battery", View::Open(Page::Month));
+        i.power = power;
+        let speaker = |id: &str, name: &str, kind, main| crate::sound::Output { id: id.into(), name: name.into(), main, kind };
+        let app = |name: &str, at, quiet, art| crate::sound::App { key: name.into(), name: name.into(), art, at, level: 0.8, quiet };
+        let mut sounds = crate::sound::Sounds {
+            outputs: vec![speaker("s", "Speakers", 0, true), speaker("p", "EPSON Projector UD", 6, false)],
+            apps: vec![
+                app("Brave Browser", 0, false, art([0.9, 0.3, 0.1], [1.0, 0.5, 0.2], [1.0; 3])),
+                app("Claude", 0, true, None),
+                app("Discord", 0, false, art([0.3, 0.4, 0.9], [0.4, 0.5, 1.0], [1.0; 3])),
+                app("Reiner's Music", 1, false, art([0.9, 0.2, 0.4], [0.5, 0.1, 0.5], [1.0; 3])),
+            ],
+            stuck: None,
+        };
+        i.power.plugged = false;
+        i.set.set(K::Percent, 1);
+        for (percent, pick) in [(100, 0), (57, 1), (14, 2), (83, 3)] {
+            i.power.percent = percent;
+            i.show(View::Open(Page::Sound));
+            i.settle();
+            i.demo_sounds(sounds.clone(), pick);
+            shot(&mut i, &format!("19-sound-{percent}"), View::Open(Page::Sound));
+            i.drag = None;
+            i.show(View::Pill);
+        }
+        sounds.outputs.extend((0..6).map(|n| speaker(&format!("{n}"), "AirPods Pro", n + 1, false)));
+        sounds.apps.extend((0..5).map(|n| app(&format!("App {n}"), 0, false, None)));
+        i.demo_sounds(sounds, 0);
+        i.watch(use_of(&["Discord"], &[], false));
+        shot(&mut i, "20-sound-many", View::Open(Page::Sound));
+        i.watch(use_of(&[], &[], false));
+        i.set.set(K::Percent, 0);
+        i.power = Power { battery: true, percent: 97, plugged: true, saver: false };
         shot(&mut i, "7-toast", View::Peek(Peek::Toast));
         shot(&mut i, "8-song", View::Peek(Peek::Song));
         shot(&mut i, "9-volume", View::Peek(Peek::Volume));

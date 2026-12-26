@@ -5,7 +5,7 @@
 # Madara
 
 **A live island for the edge of your screen, on Windows and Linux.**<br>
-Lyrics that light up as they're sung, your music, notifications and a calendar, in one small, light app written in Rust.
+Lyrics that light up as they're sung, your music, notifications, a calendar, and which app plays on which speaker, in one small, light app written in Rust.
 
 [Download](../../releases/latest) · [Install](#install) · [Build](#build)
 
@@ -32,9 +32,32 @@ shift them for a song that's off.
 ### Notifications
 
 They pop up as they arrive (click to open the app), and the latest three have a page of their own.
-While lyrics show, only a small bell rings, and opening the island shows what you missed.
+While words are sung, only the app's icon swings beside them, and opening the island shows what you missed.
 
-<img src="docs/bell.gif" width="840" alt="A bell rings beside the lyrics. Opening the island shows the notification.">
+On Windows, turn on *Hide Windows' own pop-ups* in the settings to see each notification once, here.
+The sounds still play, and everything stays in the notification center. An app's very first notification
+still pops up, and so do alarms and phone calls, which need their buttons. Quitting Madara brings the
+pop-ups back; if it was ended from the Task Manager, open it and quit it once.
+
+<img src="docs/bell.gif" width="840" alt="The app's icon swings beside the lyrics. Opening the island shows the notification.">
+
+### Microphone and camera
+
+A yellow dot shows while an app uses the microphone, a red one while an app uses a camera, and a pop-up
+says which app it is as it starts. Open the island to mute the microphone for every app at once; the dot
+is hollow while it's muted. It shows what the system reports, so it helps you notice an app that listens
+when it shouldn't, but it isn't an antivirus: malware deep in the system can hide from it.
+
+<img src="docs/watch.gif" width="840" alt="A pop-up names the app that uses the microphone, then the camera. Opened, the island lists both, with a Mute button.">
+
+### Sound
+
+Every output has a line, with the apps that play on it. Drag an app to another line and it plays there:
+music on the speakers and a call on the headphones, for example. Press an app to change its volume, or an
+output to pick its icon. Both are remembered. Some apps only move once you pause them and play again, and
+an app that has an output chosen in its own settings keeps to it. A browser moves as a whole, not tab by tab.
+
+<img src="docs/sound.gif" width="840" alt="Dragging a voice chat to the headphones and music to the TV, then turning a game down.">
 
 ### Calendar
 
@@ -55,7 +78,7 @@ gear, or a right-click:
 
 <img src="docs/settings.png" width="840" alt="The settings window.">
 
-*Recorded live on Linux. The song, its cover and its lyrics are made up for the demo.*
+*Recorded live on Linux. The song, the apps and the message are made up for the demo.*
 
 ## Install
 
