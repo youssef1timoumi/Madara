@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::Event;
 use x11rb::protocol::randr::{self, ConnectionExt as _};
+use x11rb::protocol::screensaver::ConnectionExt as _;
 use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
 use x11rb::protocol::xproto::*;
 use x11rb::rust_connection::RustConnection;
@@ -44,8 +45,6 @@ x11rb::atom_manager! {
     }
 }
 
-/// The timer of the settings' buttons that are held down.
-pub const T_HELD: usize = 100;
 /// The battery is looked at every so many times the screen is.
 const POWER: u32 = 5;
 
@@ -296,6 +295,17 @@ pub fn cursor() -> Option<Point> {
     desk().filter(|d| d.inside.get()).map(|d| d.pointer.get())
 }
 
+/// How many milliseconds ago the mouse or a key was used. On Wayland X11 only hears of what's
+/// done in its own windows, which says nothing.
+pub fn idle() -> Option<u32> {
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        return None;
+    }
+    let d = desk()?;
+    let last = d.conn.screensaver_query_info(d.root).ok()?.reply().ok()?;
+    Some(last.ms_since_user_input)
+}
+
 /// The main screen, the part of it the desktop's bars leave, and its scale.
 pub fn screen() -> (Rect, Rect, f32) {
     let plain = Rect { left: 0, top: 0, right: 1920, bottom: 1080 };
@@ -395,15 +405,14 @@ pub fn run() -> Result<(), Fail> {
                 T_FULL => {
                     d.timers.borrow_mut().insert(id, now + Duration::from_secs(1));
                     app::step_aside();
-                    with(|a| a.remind());
+                    with(|a| {
+                        a.remind();
+                        a.look_around();
+                    });
                     looks += 1;
                     if looks % POWER == 0 {
                         with(|a| a.power_changed());
                     }
-                }
-                T_HELD => {
-                    d.timers.borrow_mut().remove(&id);
-                    super::prefs::held();
                 }
                 _ => {
                     let bars = id == app::T_BARS;

@@ -9,7 +9,7 @@ use std::time::Instant;
 use crate::island::{self, Ask, CANVAS, Island, Page, Peek, View};
 use crate::settings::{K, Settings};
 use crate::sys::{self, Point, Rect, Window};
-use crate::{art, draw, lyrics, media, prefs, sound, toasts, when};
+use crate::{art, controls, draw, lyrics, media, prefs, sound, toasts, when};
 
 pub const T_CLOCK: usize = 1;
 pub const T_BARS: usize = 2;
@@ -18,6 +18,10 @@ pub const T_ENTER: usize = 4;
 pub const T_LEAVE: usize = 5;
 pub const T_FULL: usize = 6;
 pub const T_LYRICS: usize = 7;
+pub const T_PAUSED: usize = 8;
+pub const T_HELLO: usize = 9;
+pub const T_NEWS: usize = 10;
+pub const T_BLINK: usize = 11;
 
 /// News from another thread.
 #[derive(Clone, Copy)]
@@ -31,6 +35,8 @@ pub enum Wake {
     Eyes,
     /// What plays where.
     Sounds,
+    /// Wi-Fi and the other switches.
+    Controls,
 }
 
 /// What the keyboard does while a reason is typed.
@@ -99,6 +105,7 @@ pub fn start(win: Window) -> Result<(), String> {
     let media = media::start(move || to.send(Wake::Track));
     toasts::start(move || to.send(Wake::Toasts));
     sound::start(move || to.send(Wake::Sounds));
+    controls::start(move || to.send(Wake::Controls));
     let app = App {
         win,
         island,
@@ -117,6 +124,8 @@ pub fn start(win: Window) -> Result<(), String> {
         a.read_animations();
         a.arm_clock();
         a.win.timer(T_FULL, Some(1000));
+        // Once it's known what plays.
+        a.win.timer(T_HELLO, Some(2500));
         a.draw();
     });
     Ok(())
@@ -167,6 +176,7 @@ pub fn released(at: (f32, f32)) {
         Some(Some(Ask::OpenApp(id))) if !id.is_empty() => sys::open_app(id),
         Some(Some(Ask::Link(link))) => sys::open(link),
         Some(Some(Ask::Settings)) => open_settings(),
+        Some(Some(Ask::Bluetooth)) => sys::open_bluetooth(),
         Some(Some(Ask::Type)) => sys::take_keyboard(),
         Some(Some(Ask::Typed)) => give_keyboard_back(),
         _ => {}
@@ -198,6 +208,8 @@ pub fn keyboard_left() {
 
 pub fn open_settings() {
     let (screen, _, scale) = sys::screen();
+    // All of it has to fit, also on a small screen with everything large.
+    let scale = scale.min((screen.bottom - screen.top) as f32 * 0.9 / prefs::SIZE.1);
     if let Err(e) = sys::prefs::open(screen, scale) {
         crate::log(&format!("settings: {e}"));
     }
@@ -218,6 +230,22 @@ impl App {
         }
     }
 
+    /// Says hello, if it's time to and nobody is disturbed.
+    fn greet(&mut self) {
+        if !self.hidden && self.grab.is_none() && self.island.may_greet() {
+            self.island.greet();
+            self.after_peek();
+        }
+    }
+
+    /// Looks whether somebody is at the computer. Its face is awake as long as they are.
+    pub fn look_around(&mut self) {
+        let here = sys::idle().map(|ms| ms < island::IDLE);
+        if self.island.notice(here) {
+            self.greet();
+        }
+    }
+
     /// The clock only wakes the app as the minute turns.
     pub fn arm_clock(&self) {
         let now = when::now();
@@ -225,7 +253,10 @@ impl App {
     }
 
     pub fn read_animations(&mut self) {
-        self.island.animate = sys::animations();
+        self.island.animate = match self.island.set.get(K::Motion) {
+            0 => sys::animations(),
+            on => on == 1,
+        };
     }
 
     /// Draws what changed: whether it's still moving.
@@ -247,6 +278,8 @@ impl App {
             self.win.present(&self.island.p, self.island.at(), area);
             // Between two lines nothing wakes the app for them.
             self.win.timer(T_LYRICS, self.island.next_beat());
+            self.win.timer(T_PAUSED, self.island.stays());
+            self.win.timer(T_BLINK, self.island.next_blink());
         }
         if let Some(song) = self.island.missing_lyrics() {
             let to = self.win;
@@ -281,6 +314,25 @@ impl App {
             T_CLOCK => {
                 self.arm_clock();
                 self.tell_time();
+                self.greet();
+            }
+            T_PAUSED => {
+                self.win.timer(T_PAUSED, None);
+                self.island.put_away();
+            }
+            T_HELLO => {
+                self.win.timer(T_HELLO, None);
+                self.greet();
+            }
+            T_BLINK => {
+                self.win.timer(T_BLINK, None);
+                self.island.blink();
+            }
+            T_NEWS => {
+                if self.island.tell_news() && !self.hidden {
+                    self.peek(Peek::Song);
+                }
+                self.win.timer(T_NEWS, self.island.news_wait());
             }
             T_LYRICS => {
                 if self.hidden {
@@ -377,6 +429,7 @@ impl App {
             self.win.timer(T_BARS, None);
             self.island.show(View::Pill);
         }
+        self.island.put_away();
         self.island.settle();
     }
 
@@ -440,11 +493,10 @@ impl App {
         match news {
             Wake::Track => {
                 let track = media::TRACK.lock().unwrap().clone();
-                if self.island.set_track(track) && self.island.set.on(K::Songs) {
+                if self.island.set_track(track) && self.island.set.on(K::Songs) && self.island.new_song() {
                     self.peek(Peek::Song);
                 }
-                // It has a timing of its own.
-                prefs::refresh();
+                self.win.timer(T_NEWS, self.island.news_wait());
             }
             Wake::Toasts => {
                 let new = std::mem::take(&mut *toasts::NEW.lock().unwrap());
@@ -462,6 +514,7 @@ impl App {
                 for (song, found) in answers {
                     self.island.add_lyrics(song, found);
                 }
+                self.island.words_first();
             }
             Wake::Volume { ours } => {
                 let changed = self.island.audio.refresh();
@@ -480,6 +533,10 @@ impl App {
             Wake::Sounds => {
                 let now = sound::NOW.lock().unwrap().clone();
                 self.island.set_sounds(now);
+            }
+            Wake::Controls => {
+                let now = controls::NOW.lock().unwrap().clone();
+                self.island.set_controls(now);
             }
             Wake::Device => {
                 self.island.audio.reopen();
@@ -576,13 +633,11 @@ pub fn change(f: impl FnOnce(&mut Settings)) {
             return;
         }
         set.save();
-        if set.get(K::Timing) != old.get(K::Timing) {
-            a.island.keep_timing();
-        }
         follow(&set);
         if set.zoom() != old.zoom() {
             a.move_to_screen();
         }
+        a.read_animations();
         a.island.put(island::Spot::On(set.edge(), set.along));
     });
 }

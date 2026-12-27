@@ -35,13 +35,19 @@ pub enum K {
     Sound,
     /// The battery's charge as a number in it.
     Percent,
+    /// A hello now and then while nothing plays.
+    Hello,
+    /// Wi-Fi and the other switches.
+    Controls,
+    /// Whether things move: as the system says, always or never.
+    Motion,
     /// Not kept in the file.
     Start,
     /// A button, not a setting.
     Center,
 }
 
-const KEPT: usize = 20;
+const KEPT: usize = 23;
 /// The timing that changes nothing: it counts tenths of a second from here.
 pub const ON_TIME: i32 = 150;
 /// Name in the file, value at first, and the most it can be.
@@ -66,6 +72,9 @@ const ALL: [(K, &str, i32, i32); KEPT] = [
     (K::Eyes, "microphone_and_camera", 1, 1),
     (K::Sound, "sound_page", 1, 1),
     (K::Percent, "battery_percentage", 0, 1),
+    (K::Hello, "say_hi", 1, 1),
+    (K::Controls, "quick_controls", 1, 1),
+    (K::Motion, "animations", 0, 2),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

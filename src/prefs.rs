@@ -7,11 +7,11 @@ use std::sync::atomic::Ordering;
 use crate::draw::Align::{Center, Left, Right};
 use crate::draw::Face::{Regular, Semibold};
 use crate::draw::{Color, Painter, R, r, white};
-use crate::settings::{K, ON_TIME, Settings};
+use crate::settings::{K, Settings};
 pub use crate::sys::prefs::refresh;
 use crate::sys::{Rect, start};
 
-pub const SIZE: (f32, f32) = (740.0, 620.0);
+pub const SIZE: (f32, f32) = (740.0, 664.0);
 const BACK: Color = Color(0.071, 0.071, 0.082, 1.0);
 const BLUE: Color = Color(0.36, 0.62, 1.0, 1.0);
 const LINE: f32 = 44.0;
@@ -22,8 +22,6 @@ enum Row {
     Slider(K, &'static str, i32),
     /// Each does something, and none is picked.
     Buttons(K, &'static str, &'static [(&'static str, i32)]),
-    /// Less and more, and pressing what it's at sets it back.
-    Step(K, &'static str),
 }
 use Row::*;
 
@@ -43,13 +41,14 @@ const LEFT: &[Card] = &[
             Choice(K::Floating, "Style", &[("Notch", 0), ("Floating", 1)]),
             Choice(K::Size, "Size", &[("Small", 0), ("Medium", 1), ("Large", 2)]),
             Slider(K::Gap, "Distance from the edge", 24),
+            Choice(K::Motion, "Animations", &[("Auto", 0), ("On", 1), ("Off", 2)]),
             Switch(K::Tint, "Colors from the cover"),
             Switch(K::Clock, "Show the time"),
             Switch(K::Percent, "Battery percentage"),
         ],
     ),
-    ("Pages", &[Switch(K::Inbox, "Notifications"), Switch(K::Month, "Calendar"), Switch(K::Sound, "Sound")]),
-    ("Lyrics", &[Switch(K::Lyrics, "Show lyrics"), Step(K::Timing, "Timing of this song")]),
+    ("Pages", &[Switch(K::Inbox, "Notifications"), Switch(K::Month, "Calendar"), Switch(K::Sound, "Sound"), Switch(K::Controls, "Quick controls")]),
+    ("Lyrics", &[Switch(K::Lyrics, "Show lyrics")]),
 ];
 const RIGHT: &[Card] = &[
     ("Pop up for", &[
@@ -65,6 +64,7 @@ const RIGHT: &[Card] = &[
     ("Behavior", &[
         Choice(K::Click, "Open when", &[("Pointed at", 0), ("Clicked", 1)]),
         Switch(K::FullScreen, "Hide in full screen"),
+        Switch(K::Hello, "Say hi now and then"),
         Switch(K::Start, crate::sys::START),
     ]),
 ];
@@ -75,8 +75,6 @@ enum To {
     Value(i32),
     /// By where in the zone, up to this.
     Slide(i32),
-    /// By so much, again and again while it's held.
-    By(i32),
 }
 
 pub struct Prefs {
@@ -84,7 +82,6 @@ pub struct Prefs {
     zones: Vec<(R, K, To)>,
     hot: Option<(K, To)>,
     drag: Option<(R, K, i32)>,
-    held: Option<(K, i32)>,
     /// The setting the keyboard is on, once it's used.
     focus: Option<usize>,
 }
@@ -133,13 +130,11 @@ pub fn pointer(at: (f32, f32)) -> bool {
 }
 
 pub fn pointer_left() {
-    with(|p| (p.hot, p.held) = (None, None));
+    with(|p| p.hot = None);
 }
 
-/// The button went down: whether something is dragged, and whether [`again`] is to be
-/// called in a while.
-pub fn pressed(at: (f32, f32)) -> (bool, bool) {
-    let set = crate::app::current();
+/// The button went down: whether something is dragged.
+pub fn pressed(at: (f32, f32)) -> bool {
     let to = with(|p| {
         p.focus = None;
         let (zone, k, to) = p.at(at)?;
@@ -149,31 +144,17 @@ pub fn pressed(at: (f32, f32)) -> (bool, bool) {
                 p.drag = Some((zone, k, max));
                 p.slide(at.0)
             }
-            To::By(by) => {
-                p.held = Some((k, by));
-                Some((k, set.get(k) + by))
-            }
         }
     });
     if let Some(Some((k, v))) = to {
         change(k, v);
     }
-    with(|p| (p.drag.is_some(), p.held.is_some())).unwrap_or_default()
+    with(|p| p.drag.is_some()) == Some(true)
 }
 
 /// The button went up: whether something was dragged.
 pub fn released() -> bool {
-    with(|p| {
-        p.held = None;
-        p.drag.take().is_some()
-    }) == Some(true)
-}
-
-/// Changes what's held down once more: whether to go on.
-pub fn again() -> bool {
-    let Some(Some((k, by))) = with(|p| p.held) else { return false };
-    change(k, crate::app::current().get(k) + by);
-    true
+    with(|p| p.drag.take().is_some()) == Some(true)
 }
 
 /// The keys the settings know.
@@ -221,7 +202,7 @@ fn change(k: K, to: i32) {
 
 impl Prefs {
     fn new(p: Painter) -> Self {
-        Self { p, zones: Vec::new(), hot: None, drag: None, held: None, focus: None }
+        Self { p, zones: Vec::new(), hot: None, drag: None, focus: None }
     }
 
     fn draw(&mut self, set: &Settings, start: bool) {
@@ -323,26 +304,6 @@ impl Prefs {
                     x += b.w + 4.0;
                 }
             }
-            Step(k, text) => {
-                label(&self.p, text);
-                let off = (set.get(k) - ON_TIME) as f32 / 10.0;
-                let value = match off {
-                    0.0 => "On time".into(),
-                    o if o > 0.0 => format!("{o:.1} s later"),
-                    o => format!("{:.1} s earlier", -o),
-                };
-                let middle = r(right - 28.0 - 98.0, cy - 14.0, 98.0, 28.0);
-                let back = To::Value(ON_TIME);
-                let shade = if off == 0.0 { 0.6 } else { 0.95 };
-                self.p.text(&value, middle, 12.5, Semibold, Center, white(shade));
-                self.zones.push((middle, k, back));
-                for (x, by, icon) in [(middle.x - 28.0, -1, '\u{E738}'), (right - 28.0, 1, '\u{E710}')] {
-                    let (b, to) = (r(x, cy - 14.0, 28.0, 28.0), To::By(by));
-                    self.p.fill(b, 10.0, white(if self.hot == Some((k, to)) { 0.22 } else { 0.13 }));
-                    self.p.icon(icon, b, 11.0, white(0.95));
-                    self.zones.push((b, k, to));
-                }
-            }
         }
     }
 
@@ -370,7 +331,7 @@ impl Prefs {
                     Switch(K::Start, _) => (K::Start, !start as i32),
                     Switch(k, _) => (*k, !set.on(*k) as i32),
                     Buttons(k, ..) => (*k, set.get(K::Edge)),
-                    Slider(k, ..) | Step(k, ..) => (*k, set.get(*k) + step),
+                    Slider(k, ..) => (*k, set.get(*k) + step),
                     Choice(k, _, options) => {
                         let i = options.iter().position(|o| o.1 == set.get(*k)).unwrap_or(0) as i32;
                         (*k, options[(i + step).rem_euclid(options.len() as i32) as usize].1)

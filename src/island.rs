@@ -11,6 +11,7 @@ use crate::art::{self, Art};
 use crate::audio::Audio;
 use crate::draw::Align::{Center, Left, Right};
 use crate::draw::Face::{Regular, Semibold};
+use crate::controls::{self, Switches, What};
 use crate::draw::{Color, Ink, Painter, Picture, Strip, R, SHADOW, r, white};
 use crate::lyrics::{Found, Lyrics, Song};
 use crate::marks::{Day, Field, Marks};
@@ -25,9 +26,16 @@ use crate::when;
 #[path = "sound_page.rs"]
 mod sound_page;
 use sound_page::SoundPage;
+#[path = "controls_page.rs"]
+mod controls_page;
+#[path = "face.rs"]
+mod face;
+pub use face::IDLE;
+#[path = "news.rs"]
+mod news;
 
 /// The window, large enough for every view and its shadow.
-pub const CANVAS: (f32, f32) = (440.0, 392.0);
+pub const CANVAS: (f32, f32) = (440.0, 454.0);
 
 const WIDE: f32 = 392.0;
 const EDGE: f32 = 20.0;
@@ -35,13 +43,16 @@ const MUSIC: f32 = 184.0;
 /// What the lyrics add to the player, and a word on why there are none.
 const LYRICS: f32 = 98.0;
 const NO_LYRICS: f32 = 28.0;
+/// When they come, under them, and what a press on less or more changes, in tenths of a second.
+const TIMING: f32 = 26.0;
+const NUDGE: i32 = 1;
 /// The longest line at rest.
 const LINE: f32 = 330.0;
 const LINE_SIZE: f32 = 14.0;
 /// What lines are measured at, and written at in the player.
 const BASE: f32 = 16.0;
 /// How long it takes one line at rest to replace another, in seconds.
-const SWAP: f32 = 0.5;
+const SWAP: f32 = 0.7;
 /// Read a little ahead: a word that lights up exactly in time seems late.
 const LEAD: f64 = 0.13;
 /// How white the words are that were sung, and those that weren't yet.
@@ -78,8 +89,6 @@ const BAR: f32 = 10.0;
 /// The pill's thickness with a song, and its cover in it.
 const THICK: f32 = 52.0;
 const COVER: f32 = 42.0;
-/// With nothing to show it's only a handle, this long and thick.
-const HANDLE: (f32, f32) = (76.0, 12.0);
 /// How near an edge, in unscaled pixels, a dragged island clings to it, and lets go.
 const CLING: f32 = 64.0;
 const LET_GO: f32 = 96.0;
@@ -110,6 +119,8 @@ pub enum Peek {
     Day,
     /// An app began to use the microphone or a camera.
     Eyes,
+    /// It wakes up and waves.
+    Hello,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -136,6 +147,8 @@ pub enum Act {
     Credit,
     /// A line of the lyrics: to there in the song.
     Line(usize),
+    /// The lyrics later by so many tenths of a second; none is as their source says.
+    Later(i32),
     /// A day of the month that's shown.
     Day(u16),
     /// Months forward or back; none is to today.
@@ -152,6 +165,10 @@ pub enum Act {
     /// The icons an output can have, and one of them.
     Kinds(usize),
     Kind(usize),
+    /// One of the switches, the settings of Bluetooth, and how bright the screen is.
+    Switch(What),
+    Bluetooth,
+    Light,
 }
 
 /// What the window has to do for a click.
@@ -159,6 +176,8 @@ pub enum Ask {
     Media(crate::media::Cmd),
     OpenApp(String),
     Settings,
+    /// The system's, for Bluetooth.
+    Bluetooth,
     /// To a web page.
     Link(String),
     /// Have the keyboard, to type a reason.
@@ -214,10 +233,18 @@ struct Pen {
     lit: f32,
     dim: f32,
     entered: f32,
+    /// How far it has left, the same way.
+    left: f32,
 }
 
 fn smooth(t: f32) -> f32 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+}
+
+/// Arrives a little too far, and comes back.
+fn bounce(t: f32) -> f32 {
+    let left = t.clamp(0.0, 1.0) - 1.0;
+    1.0 + 2.4 * left.powi(3) + 1.4 * left.powi(2)
 }
 
 struct Typing {
@@ -283,6 +310,22 @@ pub struct Island {
     /// The app that began last to use one of them, and whether that's a camera.
     began: (String, bool),
     pub track: Option<Track>,
+    /// Since when the song is paused, until it's put away.
+    paused: Option<Instant>,
+    /// The song was paused for a while: the pill sleeps as if there were none.
+    away: bool,
+    news: news::News,
+    controls: Option<Switches>,
+    /// How far the pill has fallen asleep.
+    sleep: f32,
+    /// Whether somebody is at the computer, if that's known.
+    here: Option<bool>,
+    /// How far the face is awake for them.
+    woke: f32,
+    /// Which picture of a blink it's at.
+    lid: usize,
+    /// When it said hello last.
+    greeted: Option<Instant>,
     pub inbox: Vec<Toast>,
     pub marks: Marks,
     typing: Option<Typing>,
@@ -373,6 +416,15 @@ impl Island {
             eyes: Use::default(),
             began: Default::default(),
             track: None,
+            paused: None,
+            away: false,
+            news: Default::default(),
+            controls: None,
+            sleep: 1.0,
+            here: None,
+            woke: 0.0,
+            lid: 0,
+            greeted: None,
             inbox: Vec::new(),
             marks: Marks::default(),
             typing: None,
@@ -476,6 +528,9 @@ impl Island {
         } else if closed && matches!(view, View::Open(_)) && self.set.on(K::Sound) {
             order(Do::Look);
         }
+        if closed && matches!(view, View::Open(_)) && self.set.on(K::Controls) {
+            controls::order(controls::Do::Look);
+        }
         self.retarget();
     }
 
@@ -501,6 +556,8 @@ impl Island {
         self.shadow = Spring::new(if self.view == View::Pill { 0.0 } else { 1.0 });
         self.glide = (Spring::new(0.0), Spring::new(0.0));
         (self.turn, self.swap) = (1.0, 1.0);
+        self.sleep = self.sleeps() as u8 as f32;
+        self.woke = self.up() as u8 as f32;
         self.locate();
         self.dirty = true;
     }
@@ -566,8 +623,10 @@ impl Island {
         (self.set.get(K::Timing) - ON_TIME) as f64 / 10.0
     }
 
-    /// Keeps the timing that was just set for the song that plays.
-    pub fn keep_timing(&mut self) {
+    /// Moves the lyrics of the song that plays, and keeps that for it.
+    fn nudge(&mut self, by: i32) {
+        let to = if by == 0 { ON_TIME } else { self.set.get(K::Timing) + by };
+        self.set.set(K::Timing, to);
         if let Some(t) = &self.track {
             self.timings.set(&t.title, &t.artist, self.set.get(K::Timing));
             self.timings.save();
@@ -645,7 +704,7 @@ impl Island {
                     _ => r(b.x + c.x + c.w + 2.0, b.y, b.w - c.x - c.w - 2.0, b.h),
                 }
             }
-            View::Open(Page::Music) => r(b.x, b.y + MUSIC - 18.0, b.w, self.lyrics_room()),
+            View::Open(Page::Music) => r(b.x, b.y + MUSIC - 18.0, b.w, LYRICS),
             _ => return None,
         };
         let area = self.p.pixels(a);
@@ -671,7 +730,7 @@ impl Island {
         } else {
             let k = ((b.w - 2.0 * EDGE) / laid.w.max(1.0)).min(1.0);
             let dim = if self.hot == Some(Act::Line(new.0)) { 0.85 } else { DIM };
-            (b.w / 2.0 - laid.w * k / 2.0, MUSIC - 18.0 + self.lyrics_room() / 2.0, k, 1.0, dim)
+            (b.w / 2.0 - laid.w * k / 2.0, MUSIC - 18.0 + LYRICS / 2.0, k, 1.0, dim)
         };
         let (x, cy) = (b.x + x, b.y + cy);
         let anew = self.strip.is_none();
@@ -814,18 +873,19 @@ impl Island {
         let (alpha, n) = (self.p.alpha.get(), line.words.len());
         if laid.back {
             let part = ((t - line.at) / (line.end - line.at).max(0.1)).clamp(0.0, 1.0) as f32;
-            let (w, e) = (laid.w * k, smooth(pen.entered));
+            let (w, e) = (laid.w * k, smooth(pen.entered) * (1.0 - smooth(pen.left)));
             let soft = w * 0.15;
             let from = x + (w + soft) * (1.0 - part);
             let ink = Ink::Sweep { from, to: from - soft, lit: pen.lit, dim: pen.dim };
             self.p.alpha.set(alpha * e);
-            self.p.sung(&line.text(), (x, cy + 10.0 * (1.0 - e)), pen.size, ink);
+            let y = 12.0 * (1.0 - bounce(pen.entered)) - 12.0 * smooth(pen.left);
+            self.p.sung(&line.text(), (x, cy + y), pen.size, ink);
             self.p.alpha.set(alpha);
             return;
         }
         // Words that look the same are written together.
         let state = |j: usize| match &line.words[j] {
-            _ if pen.entered < 1.0 => 1,
+            _ if pen.entered < 1.0 || pen.left > 0.0 => 1,
             w if t < w.at => 2,
             w if t >= w.end.max(w.at + RISE) => 0,
             _ => 1,
@@ -846,9 +906,11 @@ impl Island {
             let next = laid.x.get(j + 1).copied().unwrap_or(laid.w);
             let w = ((next - laid.x[j]) * k).max(1.0);
             let pose = Pose::at(word, t);
-            // One word after the other comes in from below.
-            let e = smooth(pen.entered * 1.8 - 0.8 * j as f32 / n as f32);
-            let y = pose.y * k + 12.0 * (1.0 - e);
+            // One word after the other comes in from below and leaves upwards.
+            let after = 0.8 * j as f32 / n as f32;
+            let (come, go) = (pen.entered * 1.8 - after, smooth(pen.left * 1.8 - after));
+            let y = pose.y * k + 15.0 * (1.0 - bounce(come)) - 13.0 * go;
+            let size = 0.7 + 0.3 * bounce(come) - 0.25 * go;
             let ink = match pose.part {
                 0.0 => Ink::Flat(pen.dim),
                 1.0 => Ink::Flat(pen.lit),
@@ -857,8 +919,12 @@ impl Island {
                     Ink::Sweep { from, to: from + soft, lit: pen.lit, dim: pen.dim }
                 }
             };
-            self.p.alpha.set(alpha * e);
-            self.p.sung(&word.text, (px, cy + y), pen.size, ink);
+            self.p.alpha.set(alpha * smooth(come) * (1.0 - go));
+            if (size - 1.0).abs() < 0.004 {
+                self.p.sung(&word.text, (px, cy + y), pen.size, ink);
+            } else {
+                self.p.warped((px + w / 2.0, cy + y), size, 0.0, || self.p.sung(&word.text, (px, cy + y), pen.size, ink));
+            }
             j += 1;
         }
         self.p.alpha.set(alpha);
@@ -869,7 +935,7 @@ impl Island {
         let (t, (x, cy)) = (pen.time, pen.at);
         let (gone, left) = ((t - at) as f32, (end - t) as f32);
         let part = gone / (end - at).max(0.1) as f32;
-        let size = smooth(left.max(0.0) / 0.35) * smooth(pen.entered);
+        let size = smooth(left.max(0.0) / 0.35) * bounce(pen.entered) * (1.0 - smooth(pen.left));
         for i in 0..3 {
             let filled = (part * 3.0 - i as f32).clamp(0.0, 1.0);
             let beat = if (0.0..1.0).contains(&part) { 0.16 * (gone * 2.8 - i as f32 * 0.7).sin() } else { 0.0 };
@@ -884,6 +950,7 @@ impl Island {
         match (&self.track, &self.words) {
             (Some(t), _) if t.dur <= 0.0 && self.set.on(K::Lyrics) => NO_LYRICS,
             (Some(_), Words::Here(Found::Nothing | Found::Offline)) if self.set.on(K::Lyrics) => NO_LYRICS,
+            (Some(_), Words::Here(Found::Lines(_))) if self.set.on(K::Lyrics) => LYRICS + TIMING,
             (Some(_), _) if self.set.on(K::Lyrics) => LYRICS,
             _ => 0.0,
         }
@@ -963,8 +1030,7 @@ impl Island {
 
     /// How much longer their dots make the pill: at its far end, or below an upright one.
     fn eyes_room(&self) -> (f32, f32) {
-        let handle = self.track.is_none() && !self.set.on(K::Clock);
-        match (self.any_used() && !handle, self.upright() && !self.talks()) {
+        match (self.any_used(), self.upright() && !self.talks()) {
             (false, _) => (0.0, 0.0),
             (true, false) => (EYES, 0.0),
             (true, true) => (0.0, EYES),
@@ -1155,9 +1221,10 @@ impl Island {
             View::Peek(Peek::Power) => (190.0, 38.0),
             View::Peek(Peek::Day) => (320.0, 58.0),
             View::Peek(Peek::Eyes) => (300.0, 54.0),
+            View::Peek(Peek::Hello) => (148.0, 52.0),
             View::Open(page) => {
                 let page = match page {
-                    Page::Music => MUSIC + self.lyrics_room(),
+                    Page::Music => MUSIC + self.lyrics_room() + self.controls_room(),
                     Page::Inbox => 66.0 + 50.0 * self.inbox.len().clamp(1, ROWS) as f32,
                     Page::Month => MONTH + if self.typing.is_some() { TYPING } else { 0.0 },
                     Page::Sound => self.sounds.height(),
@@ -1174,7 +1241,7 @@ impl Island {
     /// How round the corners are: around a cover alone they follow its own.
     fn roundness(&self) -> f32 {
         let (w, h) = self.size(self.view);
-        let alone = self.view == View::Pill && self.track.is_some() && (!self.set.on(K::Clock) || self.talks());
+        let alone = self.view == View::Pill && !self.sleeps() && (!self.set.on(K::Clock) || self.talks());
         if alone { 18.0 } else { (w.min(h) / 2.0).min(34.0) }
     }
 
@@ -1185,7 +1252,7 @@ impl Island {
 
     /// Whether there's a line or a bell beside the cover.
     fn talks(&self) -> bool {
-        self.track.is_some() && (self.line.is_some() || self.bell.is_some())
+        !self.sleeps() && (self.line.is_some() || self.bell.is_some())
     }
 
     fn pill_size(&self) -> (f32, f32) {
@@ -1203,9 +1270,8 @@ impl Island {
             let bell = if self.bell.is_some() { BELL } else { 0.0 };
             return (self.cover_side() + COVER + long + bell + 10.0, h);
         }
-        match (self.track.is_some(), self.upright()) {
-            (false, false) if !clock => HANDLE,
-            (false, true) if !clock => (HANDLE.1, HANDLE.0),
+        match (!self.sleeps(), self.upright()) {
+            (false, up) if !clock => face::face_size(up, self.up()),
             // A notch is a little longer than thick, to flow into the edge.
             (true, false) if !clock && !self.set.on(K::Floating) => (THICK + 8.0, THICK),
             (true, true) if !clock && !self.set.on(K::Floating) => (THICK, THICK + 8.0),
@@ -1257,7 +1323,7 @@ impl Island {
     }
 
     pub fn moving(&self) -> bool {
-        self.turn < 1.0 || self.swap < 1.0 || ![&self.w, &self.h, &self.gap, &self.round, &self.shadow, &self.scroll, &self.trail, &self.glide.0, &self.glide.1].iter().all(|s| s.still())
+        self.turn < 1.0 || self.swap < 1.0 || self.stirs() || self.pops() || ![&self.w, &self.h, &self.gap, &self.round, &self.shadow, &self.scroll, &self.trail, &self.glide.0, &self.glide.1].iter().all(|s| s.still())
     }
 
     /// Whether the little bars should be dancing.
@@ -1295,6 +1361,14 @@ impl Island {
         self.words = Words::Here(Found::Lines(Arc::new(crate::lyrics::demo(lrc))));
     }
 
+    /// Presses what does this, as the pointer would.
+    #[cfg(feature = "snapshot")]
+    pub fn demo_press(&mut self, act: Act) {
+        let (zone, _) = *self.zones.iter().rev().find(|z| z.1 == act).expect("it's shown");
+        self.press(zone.mid());
+        self.release(zone.mid());
+    }
+
     /// Marks today, without saving it.
     #[cfg(feature = "snapshot")]
     pub fn demo_day(&mut self, reason: &str) {
@@ -1326,7 +1400,10 @@ impl Island {
             });
         }
         let before = self.song();
+        // One that was paused already isn't shown first.
+        self.away |= self.track.is_none() && self.paused.is_none();
         self.track = track;
+        self.watch_pause();
         let now = self.song();
         if let Some(s) = &now {
             self.set.set(K::Timing, self.timings.get(&s.title, &s.artist));
@@ -1378,6 +1455,7 @@ impl Island {
             Peek::Power => 2.4,
             Peek::Day => 8.0,
             Peek::Eyes => 3.0,
+            Peek::Hello => face::HELLO,
         };
         self.peek_until = Some(Instant::now() + Duration::from_secs_f32(secs));
         self.show(View::Peek(peek));
@@ -1410,6 +1488,7 @@ impl Island {
             Act::Seek => self.seek = part,
             Act::Volume => self.audio.set(part),
             Act::AppLevel => self.set_app_level(part),
+            Act::Light => self.set_light(part),
             _ => {}
         }
         self.dirty = true;
@@ -1417,7 +1496,7 @@ impl Island {
 
     pub fn press(&mut self, at: (f32, f32)) {
         self.hover(Some(at));
-        if let Some(act @ (Act::Seek | Act::Volume | Act::App(_) | Act::AppLevel)) = self.hot {
+        if let Some(act @ (Act::Seek | Act::Volume | Act::App(_) | Act::AppLevel | Act::Light)) = self.hot {
             self.drag = Some(act);
             self.hold_app(at);
             self.pull(act, at);
@@ -1432,17 +1511,17 @@ impl Island {
                 self.drop_app(i, at);
                 return None;
             }
-            let track = self.track.as_mut()?;
             if drag != Act::Seek {
                 return None;
             }
+            let track = self.track.as_mut()?;
             let to = self.seek as f64 * track.dur;
             // Shown there at once; the player's own word follows.
             (track.pos, track.at) = (to, Instant::now());
             return Some(Ask::Media(Cmd::Seek(to)));
         }
         match self.view {
-            View::Pill | View::Peek(Peek::Song | Peek::Volume | Peek::Power | Peek::Eyes) => {
+            View::Pill | View::Peek(Peek::Song | Peek::Volume | Peek::Power | Peek::Eyes | Peek::Hello) => {
                 self.show(View::Open(self.page));
                 return None;
             }
@@ -1463,6 +1542,7 @@ impl Island {
                 let track = self.track.as_mut()?;
                 (track.pos, track.at) = (track.now(), Instant::now());
                 track.playing = !track.playing;
+                self.watch_pause();
                 Some(Ask::Media(Cmd::Toggle))
             }
             Act::Credit => Some(Ask::Link(self.lyrics()?.credit.as_ref()?.1.clone())),
@@ -1477,6 +1557,10 @@ impl Island {
                 self.place_lines();
                 self.sing();
                 self.retarget();
+                None
+            }
+            Act::Later(by) => {
+                self.nudge(by);
                 None
             }
             Act::Next => Some(Ask::Media(Cmd::Next)),
@@ -1497,6 +1581,11 @@ impl Island {
                 None
             }
             Act::Settings => Some(Ask::Settings),
+            Act::Bluetooth => Some(Ask::Bluetooth),
+            Act::Switch(what) => {
+                self.turn_control(what);
+                None
+            }
             Act::Line(i) => {
                 let to = (self.lines().get(i)?.at + self.later()).max(0.0);
                 let track = self.track.as_mut()?;
@@ -1553,6 +1642,11 @@ impl Island {
                 None
             }
             Act::Seek | Act::Volume | Act::App(_) | Act::AppLevel => None,
+            Act::Light => {
+                // What changed meanwhile wasn't shown.
+                controls::order(controls::Do::Look);
+                None
+            }
         }
     }
 
@@ -1563,7 +1657,11 @@ impl Island {
 
     /// The wheel turns the pages, or the volume over the pill and the volume's slider.
     pub fn wheel(&mut self, notches: f32) {
-        if self.wheel_sounds(notches) {
+        if self.wheel_sounds(notches) || self.wheel_light(notches) {
+            return;
+        }
+        if let Some(Act::Later(_)) = self.hot {
+            self.nudge(notches.signum() as i32);
             return;
         }
         if let View::Open(page) = self.view
@@ -1603,10 +1701,14 @@ impl Island {
             for s in sides.into_iter().chain([&mut self.glide.0, &mut self.glide.1]) {
                 s.step(dt);
             }
-            self.scroll.pull(dt, 170.0, 25.0);
-            self.trail.pull(dt, 105.0, 20.0);
+            // A little past their place and back.
+            self.scroll.pull(dt, 170.0, 19.0);
+            self.trail.pull(dt, 105.0, 14.5);
             self.turn = (self.turn + dt / 0.26).min(1.0);
             self.swap = (self.swap + dt / SWAP).min(1.0);
+            let nod = if !self.animate { 1.0 } else { dt / face::NOD } * if self.sleeps() { 1.0 } else { -1.0 };
+            self.sleep = (self.sleep + nod).clamp(0.0, 1.0);
+            self.rouse(dt);
         }
         self.dirty = false;
         self.strip = None;
@@ -1686,7 +1788,7 @@ impl Island {
     fn lit(&self) -> f32 {
         let of = |v| match v {
             View::Open(Page::Music) | View::Peek(Peek::Song) => 0.46,
-            View::Pill => 0.36,
+            View::Pill if self.track.is_some() => 0.36 * (1.0 - self.sleep),
             _ => 0.0,
         };
         of(self.from) * (1.0 - self.turn) + of(self.view) * self.turn
@@ -1720,12 +1822,16 @@ impl Island {
             View::Peek(Peek::Power) => self.peek_power(w, h),
             View::Peek(Peek::Day) => self.peek_day(w, h),
             View::Peek(Peek::Eyes) => self.peek_eyes(w, h),
+            View::Peek(Peek::Hello) => self.peek_hello(w, h),
             View::Open(page) => {
                 let full = h;
                 let h = h - self.under();
                 self.header(w, page, zones);
                 match page {
-                    Page::Music => self.music(w, zones),
+                    Page::Music => {
+                        self.music(w, zones);
+                        self.controls_row(w, MUSIC - 18.0 + self.lyrics_room(), zones);
+                    }
                     Page::Inbox => self.inbox(w, h, zones),
                     Page::Month => self.month(w, zones),
                     Page::Sound => self.sound_page(w, zones),
@@ -1813,22 +1919,21 @@ impl Island {
     fn pill_line(&self, w: f32, h: f32) {
         let right = self.edge() == Some(Edge::Right);
         let alpha = self.p.alpha.get();
-        let write = |line: &(Arc<Lyrics>, usize), time: f64, up: f32, entered: f32| {
+        let write = |line: &(Arc<Lyrics>, usize), time: f64, left: f32, entered: f32| {
             let size = self.line_long(line).1;
-            let at = (self.line_x(line, w, h), h / 2.0 - 0.5 - up);
-            self.write_line(&line.0, line.1, &Pen { at, size, time, lit: LIT, dim: DIM, entered });
+            let at = (self.line_x(line, w, h), h / 2.0 - 0.5);
+            self.write_line(&line.0, line.1, &Pen { at, size, time, lit: LIT, dim: DIM, entered, left });
         };
         // A longer line that leaves doesn't run under the bell.
         let eyes = self.eyes_room().0;
         let bell = if self.bell.is_some() { BELL + 8.0 } else { 0.0 } + eyes;
         self.p.clip(r(if right { bell } else { 0.0 }, 0.0, (w - bell).max(0.0), h));
-        if let Some(last) = self.last.as_ref().filter(|_| self.swap < 0.4) {
-            self.p.alpha.set(alpha * (1.0 - self.swap / 0.4));
-            write(last, f64::MAX, 12.0 * smooth(self.swap / 0.4), 1.0);
-            self.p.alpha.set(alpha);
+        if let Some(last) = self.last.as_ref().filter(|_| self.swap < 0.6) {
+            write(last, f64::MAX, self.swap / 0.6, 1.0);
         }
         if let Some(line) = self.line.as_ref().filter(|_| !self.bare) {
-            write(line, self.sung(), 0.0, self.swap);
+            // Behind the one that leaves.
+            write(line, self.sung(), 0.0, (self.swap - 0.18) / 0.82);
         }
         self.p.unclip();
         if let Some(since) = self.bell {
@@ -1850,17 +1955,19 @@ impl Island {
 
     fn pill(&self, w: f32, h: f32) {
         let ink = white(0.96);
-        let start = if self.track.is_some() {
-            self.playing_cover(self.pill_cover(w, h), 13.0);
+        let start = if !self.sleeps() {
+            self.arrive(self.pill_cover(w, h), 13.0);
+            self.mark_at(self.pill_cover(w, h));
             THICK - 3.0
         } else {
             0.0
         };
-        if self.track.is_some() {
+        if !self.sleeps() {
             self.pill_line(w, h);
         }
         self.eyes_at(w, h);
         let (w, h) = (w - self.eyes_room().0, h - self.eyes_room().1);
+        self.doze(w, h);
         if !self.set.on(K::Clock) || self.talks() {
             return;
         }
@@ -1910,7 +2017,7 @@ impl Island {
 
     fn peek_song(&self, w: f32, h: f32) {
         let Some(t) = &self.track else { return };
-        self.playing_cover(r(8.0, 8.0, 38.0, 38.0), 14.0);
+        self.arrive(r(8.0, 8.0, 38.0, 38.0), 14.0);
         let tw = w - 58.0 - 24.0;
         self.p.text(&t.title, r(58.0, h / 2.0 - 19.0, tw, 20.0), 13.5, Semibold, Left, white(0.96));
         self.p.text(&t.artist, r(58.0, h / 2.0, tw, 18.0), 12.0, Regular, Left, white(0.62));
@@ -1990,6 +2097,9 @@ impl Island {
         let right = right - self.p.measure(&self.time, 12.5, Semibold) - 8.0;
         let date = when::date(&when::of(self.today), "ddd d MMM");
         self.p.text(&date, r(right - 110.0, y, 110.0, 18.0), 12.5, Regular, Right, white(0.62));
+        if page != Page::Music {
+            self.wifi_button(right - self.p.measure(&date, 12.5, Regular) - 6.0, y + 9.0, zones);
+        }
     }
 
     /// A battery filled as far as it's charged, with the number in it: dark over what's
@@ -2153,12 +2263,37 @@ impl Island {
         }
         let text = match (&self.track, &self.words) {
             (Some(t), _) if t.dur <= 0.0 => "No lyrics for this one",
-            (_, Words::Here(Found::Lines(lyrics))) => return self.lines_at(lyrics, w, room, zones),
+            (_, Words::Here(Found::Lines(lyrics))) => {
+                self.timing_at(r(0.0, room.y + LYRICS, w, TIMING), zones);
+                return self.lines_at(lyrics, w, R { h: LYRICS, ..room }, zones);
+            }
             (_, Words::Here(Found::Nothing)) => "No lyrics for this one",
             (_, Words::Here(Found::Offline)) => "Can't get the lyrics: no connection to lrclib.net",
             _ => "Looking for the lyrics…",
         };
         self.p.text(text, room, 13.0, Regular, Center, white(0.55));
+    }
+
+    /// Less, how much later or earlier the lyrics come, and more.
+    fn timing_at(&self, a: R, zones: &mut Vec<(R, Act)>) {
+        let off = self.later();
+        let text = match off {
+            0.0 => "Lyrics on time".into(),
+            o if o > 0.0 => format!("Lyrics {o:.1} s later"),
+            o => format!("Lyrics {:.1} s earlier", -o),
+        };
+        let (cx, cy) = a.mid();
+        let middle = r(cx - 66.0, cy - 11.0, 132.0, 22.0);
+        let near = matches!(self.hot, Some(Act::Later(_)));
+        let shade = if near { 0.95 } else if off == 0.0 { 0.42 } else { 0.66 };
+        self.p.text(&text, middle, 11.5, Semibold, Center, white(shade));
+        zones.push((middle, Act::Later(0)));
+        for (x, by, icon) in [(middle.x - 24.0, -NUDGE, '\u{E738}'), (middle.x + middle.w, NUDGE, '\u{E710}')] {
+            let b = r(x, cy - 11.0, 24.0, 22.0);
+            self.p.fill(b, 8.0, white(if self.hot == Some(Act::Later(by)) { 0.26 } else { 0.1 }));
+            self.p.icon(icon, b, 10.0, white(if near { 1.0 } else { 0.7 }));
+            zones.push((b, Act::Later(by)));
+        }
     }
 
     /// The line that's sung is the largest and in the middle; what's around it fades.
@@ -2202,7 +2337,7 @@ impl Island {
             let mid = (w / 2.0, cy + far);
             self.p.warped(mid, size, 0.0, || {
                 let at = (mid.0 - long / 2.0, mid.1);
-                self.write_line(lyrics, i, &Pen { at, size: BASE, time, lit, dim: quiet, entered: 1.0 });
+                self.write_line(lyrics, i, &Pen { at, size: BASE, time, lit, dim: quiet, entered: 1.0, left: 0.0 });
             });
             if seek && !rest {
                 zone(Act::Line(i));

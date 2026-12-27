@@ -1,6 +1,6 @@
 Madara is free software under the GPL-3.0 (see LICENSE). It contains the work of others, under these licenses.
 
-The icons on Linux are from Fluent UI System Icons, https://github.com/microsoft/fluentui-system-icons
+The icons on Linux and the waving hand are from Fluent UI System Icons, https://github.com/microsoft/fluentui-system-icons
 Copyright (c) 2020 Microsoft Corporation, under the MIT license below.
 
 --------------------------------------------------------------------------------

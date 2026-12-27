@@ -3,7 +3,7 @@
 //! They're asked once per song and only while the lyrics are on: the song's name, artist
 //! and length are all that's sent.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
@@ -316,14 +316,47 @@ fn pick<'a>(song: &Song, entries: &'a [Entry]) -> Option<(&'a Entry, f64)> {
         Edit::Sped => 0.5..0.98,
         Edit::Other => 0.5..2.0,
     };
-    // Made for the edit itself, or else the original's. How long that is, is what most say.
-    near(2.5).or_else(|| {
+    // The original's. How long that is, is what most say.
+    let original = || {
         let fit: Vec<&&Entry> = named.iter().filter(|e| e.dur > 0.0 && speeds.contains(&(song.dur / e.dur))).collect();
         let alike = |e: &Entry| fit.iter().filter(|o| (o.dur - e.dur).abs() <= 1.5).count();
         let common = fit.iter().max_by_key(|e| alike(e))?.dur;
         let best = fit.iter().filter(|e| (e.dur - common).abs() <= 1.5).min_by_key(|e| !e.timed_words)?;
         Some((**best, song.dur / best.dur))
-    })
+    };
+    match (near(2.5), original()) {
+        // One as long as the edit is often the original's with a wrong length: then its
+        // lines come as fast as there, not as much slower or faster as the edit is.
+        (Some((e, _)), Some((o, speed))) if pace(&e.lines, &o.lines).is_some_and(|p| (p - 1.0).abs() < (p - speed).abs()) => {
+            Some((o, speed))
+        }
+        (Some(made), _) => Some(made),
+        (None, other) => other,
+    }
+}
+
+/// How many times longer `a` takes than `b` from one line to another, going by the lines
+/// both have.
+fn pace(a: &[Raw], b: &[Raw]) -> Option<f64> {
+    let first = |lines: &[Raw]| {
+        let mut all = HashMap::new();
+        for l in lines {
+            let key: String = l.text.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
+            if !key.is_empty() {
+                all.entry(key).or_insert(l.at);
+            }
+        }
+        all
+    };
+    let other = first(b);
+    let both: Vec<(f64, f64)> = first(a).into_iter().filter_map(|(k, at)| Some((at, *other.get(&k)?))).collect();
+    let mut all: Vec<f64> = Vec::new();
+    for (i, x) in both.iter().enumerate() {
+        // Far enough apart for a moment more or less not to matter.
+        all.extend(both[i + 1..].iter().filter(|y| (y.1 - x.1).abs() > 15.0).map(|y| (y.0 - x.0) / (y.1 - x.1)));
+    }
+    all.sort_by(f64::total_cmp);
+    (all.len() > 2).then(|| all[all.len() / 2])
 }
 
 /// A title without what's in brackets and what isn't part of a song's name.
@@ -736,6 +769,24 @@ mod tests {
         all[4].timed_words = true;
         all[2].timed_words = true;
         assert_eq!(pick(&song("No Love", "Summer Walker", 232.0), &all).unwrap().0.dur, 233.0);
+    }
+
+    #[test]
+    fn a_slowed_song_isnt_as_fast_as_the_original() {
+        let timed = |dur: f64, speed: f64| {
+            let lrc: String = (1..9).map(|i| format!("[{:.2}:{:05.2}]line {i}\n", 0, i as f64 * 6.0 * speed)).collect();
+            Entry { lines: from_lrc(&lrc.replace("0.00:", "0:")), ..entry("No Love", "Summer Walker", dur) }
+        };
+        let slowed = song("No Love [Slowed + Reverb] - Summer Walker & SZA", "florezlaloca", 281.541);
+        // As long as the edit, but with the times of the original.
+        let mut all = vec![timed(232.0, 1.0), timed(232.0, 1.0), timed(280.0, 1.0)];
+        let (e, speed) = pick(&slowed, &all).unwrap();
+        assert_eq!(e.dur, 232.0);
+        assert!((speed - 281.541 / 232.0).abs() < 1e-9);
+        // Really made for the edit.
+        all[2] = timed(280.0, 1.2);
+        let (e, speed) = pick(&slowed, &all).unwrap();
+        assert_eq!((e.dur, speed), (280.0, 1.0));
     }
 
     #[test]

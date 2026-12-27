@@ -106,25 +106,14 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             again();
         }
         WM_LBUTTONDOWN => {
-            let (drags, holds) = prefs::pressed(point());
-            if drags {
+            if prefs::pressed(point()) {
                 unsafe { SetCapture(hwnd) };
-            }
-            if holds {
-                unsafe { SetTimer(Some(hwnd), 1, 400, None) };
             }
             again();
         }
         WM_LBUTTONUP | WM_CAPTURECHANGED => {
             if prefs::released() && msg == WM_LBUTTONUP {
                 let _ = unsafe { ReleaseCapture() };
-            }
-        }
-        WM_TIMER => {
-            let _ = unsafe { KillTimer(Some(hwnd), 1) };
-            if prefs::again() {
-                again();
-                unsafe { SetTimer(Some(hwnd), 1, 60, None) };
             }
         }
         WM_KEYDOWN => {

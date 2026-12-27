@@ -12,6 +12,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
@@ -33,6 +34,7 @@ const WM_BAR: u32 = WM_APP + 6;
 const WM_LYRICS: u32 = WM_APP + 7;
 const WM_EYES: u32 = WM_APP + 20;
 const WM_SOUNDS: u32 = WM_APP + 21;
+const WM_CONTROLS: u32 = WM_APP + 22;
 
 thread_local! {
     /// The window that had the keyboard before a reason was typed.
@@ -58,6 +60,7 @@ impl Window {
             Wake::Device => (WM_DEVICE, 0),
             Wake::Eyes => (WM_EYES, 0),
             Wake::Sounds => (WM_SOUNDS, 0),
+            Wake::Controls => (WM_CONTROLS, 0),
         };
         unsafe {
             let _ = PostMessageW(Some(self.0), msg, WPARAM(w), LPARAM(0));
@@ -103,6 +106,12 @@ pub fn helper() -> Option<i32> {
 pub fn cursor() -> Option<POINT> {
     let mut p = POINT::default();
     unsafe { GetCursorPos(&mut p) }.ok().map(|_| p)
+}
+
+/// How many milliseconds ago the mouse or a key was used. Only when, not what.
+pub fn idle() -> Option<u32> {
+    let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    unsafe { GetLastInputInfo(&mut last).as_bool().then(|| GetTickCount().wrapping_sub(last.dwTime)) }
 }
 
 pub fn animations() -> bool {
@@ -252,7 +261,10 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         }
         WM_TIMER if wp.0 == T_FULL => {
             app::step_aside();
-            with(|a| a.remind());
+            with(|a| {
+                a.remind();
+                a.look_around();
+            });
         }
         WM_TIMER => {
             with(|a| a.on_timer(wp.0));
@@ -317,6 +329,9 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         }
         WM_SOUNDS => {
             with(|a| a.wake(Wake::Sounds));
+        }
+        WM_CONTROLS => {
+            with(|a| a.wake(Wake::Controls));
         }
         WM_MOUSEMOVE => {
             let mut t = TRACKMOUSEEVENT {

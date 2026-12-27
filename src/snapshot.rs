@@ -69,6 +69,13 @@ pub fn run(dir: &str) -> Result<(), Box<dyn std::error::Error>> {
             save(&format!("{dir}/{style}-{name}.bmp"), &i.p);
         };
         shot(&mut i, "0-idle", View::Pill);
+        i.notice(Some(true));
+        shot(&mut i, "0-awake", View::Pill);
+        i.notice(None);
+        for (n, secs) in [0.6, 1.0, 1.55, 2.4].into_iter().enumerate() {
+            i.demo_hello(secs);
+            shot(&mut i, &format!("0{n}-hello"), View::Peek(crate::island::Peek::Hello));
+        }
         shot(&mut i, "1-no-music", View::Open(Page::Music));
         shot(&mut i, "2-no-toasts", View::Open(Page::Inbox));
         i.set_track(Some(Track {
@@ -99,6 +106,15 @@ pub fn run(dir: &str) -> Result<(), Box<dyn std::error::Error>> {
         i.demo_lyrics("[00:55.00]Paper boats on the river tonight\n[01:05.00]Carry the city's borrowed light\n[01:11.00]And I'm still here, counting waves\n[01:14.00]Until the morning finds its way\n[01:18.00]Hold on to the quiet");
         i.set.set(K::Lyrics, 1);
         shot(&mut i, "6b-lyrics", View::Open(Page::Music));
+        if style == "bottom" {
+            // As with animations turned off in Windows.
+            i.animate = false;
+            for (name, by) in [("6f-later", 1), ("6g-earlier", -1), ("6h-reset", 0)] {
+                (0..if by == 0 { 1 } else { 12 }).for_each(|_| i.demo_press(Act::Later(by)));
+                shot(&mut i, name, View::Open(Page::Music));
+            }
+            i.animate = true;
+        }
         shot(&mut i, "3b-line", View::Pill);
         i.ring();
         std::thread::sleep(std::time::Duration::from_millis(330));
@@ -169,6 +185,34 @@ pub fn run(dir: &str) -> Result<(), Box<dyn std::error::Error>> {
         i.watch(use_of(&[], &[], false));
         i.set.set(K::Percent, 0);
         i.power = Power { battery: true, percent: 97, plugged: true, saver: false };
+        let mut switches = crate::controls::Switches {
+            wifi: Some(true),
+            network: "Harbor".into(),
+            bluetooth: Some(true),
+            hotspot: Some(false),
+            light: Some(0.7),
+            ..Default::default()
+        };
+        i.set_controls(Some(switches.clone()));
+        shot(&mut i, "21-wifi", View::Open(Page::Music));
+        shot(&mut i, "22-other-page", View::Open(Page::Month));
+        i.set.set(K::Lyrics, 1);
+        i.demo_lyrics("[00:55.00]Paper boats on the river tonight\n[01:05.00]Carry the city's borrowed light\n[01:11.00]And I'm still here, counting waves\n[01:14.00]Until the morning finds its way");
+        i.watch(use_of(&["Discord"], &[], false));
+        shot(&mut i, "22-tallest", View::Open(Page::Music));
+        i.watch(use_of(&[], &[], false));
+        i.set.set(K::Lyrics, 0);
+        (switches.wifi, switches.bluetooth, switches.flight) = (Some(false), Some(false), true);
+        switches.trouble = Some((crate::controls::What::Hotspot, "No internet"));
+        i.set_controls(Some(switches.clone()));
+        shot(&mut i, "23-flight", View::Open(Page::Music));
+        i.demo_press(Act::Switch(crate::controls::What::Hotspot));
+        i.set_controls(Some(switches.clone()));
+        shot(&mut i, "23b-told", View::Open(Page::Music));
+        shot(&mut i, "24-wifi-off", View::Open(Page::Month));
+        i.set_controls(Some(crate::controls::Switches { wifi: Some(true), ..Default::default() }));
+        shot(&mut i, "25-only-wifi", View::Open(Page::Music));
+        i.set_controls(None);
         shot(&mut i, "7-toast", View::Peek(Peek::Toast));
         shot(&mut i, "8-song", View::Peek(Peek::Song));
         shot(&mut i, "9-volume", View::Peek(Peek::Volume));

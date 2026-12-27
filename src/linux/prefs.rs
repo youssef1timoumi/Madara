@@ -11,7 +11,7 @@ use x11rb::wrapper::ConnectionExt as _;
 use xkeysym::Keysym;
 
 use super::Rect;
-use super::window::{Desk, T_HELD, Window, class, desk, put};
+use super::window::{Desk, class, desk, put};
 use crate::draw::Painter;
 use crate::prefs::{self, Key, SIZE};
 
@@ -92,14 +92,6 @@ pub fn draw() {
     });
 }
 
-/// A button is still held down.
-pub fn held() {
-    if prefs::again() {
-        refresh();
-        Window.timer(T_HELD, Some(60));
-    }
-}
-
 /// Whether the event was this window's.
 pub fn event(d: &Desk, event: &Event) -> bool {
     let Some(shown) = SHOWN.get() else { return false };
@@ -122,10 +114,7 @@ pub fn event(d: &Desk, event: &Event) -> bool {
         }
         Event::ButtonPress(e) if e.event == shown.win => {
             if e.detail == 1 {
-                let (_, holds) = prefs::pressed(point(e.event_x, e.event_y));
-                if holds {
-                    Window.timer(T_HELD, Some(400));
-                }
+                prefs::pressed(point(e.event_x, e.event_y));
                 refresh();
             }
         }

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0
+
+- With nothing playing the island has a small face instead of being a plain black block. Its eyes are open and blink while you use the computer. After 30 seconds without the mouse or a key it falls asleep, and it wakes up when you're back. (On Wayland it can't tell, and sleeps.)
+- When it starts, and every hour, it waves and says hi. It doesn't while music plays, in full screen, or while an app uses the microphone or a camera, and *Say hi now and then* in the settings turns it off.
+- A song that's paused leaves after three seconds. Open the island and it's still there to go on with.
+- With lyrics on, the next song's lyrics come right away, and a small mark on the cover says that it's another song. Its name follows as soon as nobody sings for a while.
+- A song wakes the face up: its eyes open, and the cover jumps out in their place. One line of the lyrics makes way for the next word by word.
+- Slowed and sped-up songs no longer get lyrics at the original's speed when somebody saved those with the edit's length.
+- If a song's lyrics are too early or too late, move them right under the lyrics: a tenth of a second a press, or with the wheel. Pressing the text sets them back. It was in the settings before.
+- Quick controls: a row under the player turns Wi-Fi, the hotspot (on Windows) and flight mode on and off, sets the screen's brightness and opens the Bluetooth settings. Flight mode on Windows is Windows' own. On the other pages Wi-Fi is beside the date. What a computer doesn't have isn't shown.
+- *Animations* in the settings: as Windows has them, always, or never.
+- The settings window always fits the screen.
+
+**Windows 10 and 11:** quit Madara, download the new `.exe` and open it. Nothing to install. It isn't signed, so Windows may ask first: *More info*, then *Run anyway*.
+**Linux:** `.deb` for Debian, Ubuntu and Mint; `.rpm` for Fedora and openSUSE; `.pkg.tar.zst` for Arch; `.apk` for Alpine; `.tar.gz` for the rest.
+
 ## 0.2.0
 
 - A page for sound: every speaker, headphone or screen you can play on, with the apps that play there. Drag an app to another output to move it, say music to the speakers and a call to the headphones. Press an app for its volume, or an output to give it one of eight icons.

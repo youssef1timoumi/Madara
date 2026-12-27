@@ -2,6 +2,7 @@
 
 pub mod art;
 pub mod audio;
+pub mod controls;
 pub mod draw;
 mod icons;
 mod keys;
@@ -70,6 +71,19 @@ fn run_apart(program: &str, args: &[&str]) {
 /// Starts an app from its id.
 pub fn open_app(id: String) {
     run_apart("gtk-launch", &[&id]);
+}
+
+/// Where headphones and the like are paired: in the desktop's own settings, or any there are.
+pub fn open_bluetooth() {
+    let mut all = [("gnome-control-center", "bluetooth"), ("systemsettings", "kcm_bluetooth"), ("blueman-manager", "")];
+    if std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.contains("KDE")) {
+        all.swap(0, 1);
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let there = |name: &str| std::env::split_paths(&path).any(|p| p.join(name).is_file());
+    if let Some((name, page)) = all.into_iter().find(|a| there(a.0)) {
+        run_apart(name, if page.is_empty() { &[] } else { std::slice::from_ref(&page) });
+    }
 }
 
 /// Opens a link.

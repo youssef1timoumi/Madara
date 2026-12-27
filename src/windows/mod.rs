@@ -3,6 +3,7 @@
 pub mod art;
 pub mod audio;
 pub mod banners;
+pub mod controls;
 pub mod draw;
 mod front;
 pub mod media;
@@ -18,6 +19,11 @@ mod window;
 pub use windows::Win32::Foundation::{POINT as Point, RECT as Rect};
 
 pub use window::*;
+
+/// Where headphones and the like are paired.
+pub fn open_bluetooth() {
+    open("ms-settings:bluetooth".into());
+}
 
 /// How the settings name starting by itself.
 pub const START: &str = "Start with Windows";

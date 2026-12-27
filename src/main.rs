@@ -6,6 +6,7 @@
 mod app;
 mod art;
 mod audio;
+mod controls;
 mod draw;
 mod island;
 mod lyrics;

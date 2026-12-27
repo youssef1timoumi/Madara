@@ -14,7 +14,7 @@ Lyrics that light up as they're sung, your music, notifications, a calendar, and
 </div>
 
 - **Light.** No web view, no UI framework, no GPU device. It draws itself only when something changes, and takes about 25 MB of memory on Windows with lyrics moving.
-- **One small file on Windows.** Under 1 MB, nothing to install.
+- **One small file on Windows.** About 1 MB, nothing to install.
 - **Private.** No account, no tracking. [What it sends](#what-it-sends) is one short list.
 
 ## What it does
@@ -26,8 +26,21 @@ player: seek, previous, play, next and volume, for any app that tells the system
 (on Linux, any MPRIS player). It stays with the first player for as long as that plays.
 
 Press the CC button and each word lights up as it's sung, in the panel (press a line to go there)
-and beside the cover. Slowed and sped-up edits get their lyrics stretched to fit, and the settings can
-shift them for a song that's off.
+and beside the cover. Slowed and sped-up edits get their lyrics stretched to fit, and for a song
+that's off, − and + under them make them come earlier or later.
+
+With nothing playing it has a face: awake while you use the computer, asleep once you haven't touched the mouse
+or a key for 30 seconds. Every hour it says hi, unless you turn that off in the settings.
+
+<img src="docs/hello.gif" width="840" alt="The face sleeps, wakes up as the mouse moves, waves, blinks, and makes way for a song and its lyrics.">
+
+### Quick controls
+
+A row under the player: Wi-Fi, the Bluetooth settings, the hotspot (Windows only), flight mode, and the
+brightness of a built-in screen. On the other pages Wi-Fi is beside the date. What your computer
+doesn't have isn't shown, and *Quick controls* in the settings hides all of it.
+
+<img src="docs/controls.gif" width="840" alt="Turning Wi-Fi and flight mode off and on, then dragging the brightness.">
 
 ### Notifications
 
@@ -78,7 +91,7 @@ gear, or a right-click:
 
 <img src="docs/settings.png" width="840" alt="The settings window.">
 
-*Recorded live on Linux. The song, the apps and the message are made up for the demo.*
+*Recorded live on Linux. The song, the apps, the message and the switches are made up for the demo.*
 
 ## Install
 
@@ -106,7 +119,7 @@ NixOS doesn't run programs built for other distributions: build it from source t
 
 - It's an X11 app. On Wayland it goes through XWayland, which nearly every desktop has. There, some
   desktops may not let it have the keyboard to type why a day is marked, and it can't tell that a
-  native Wayland app is full screen.
+  native Wayland app is full screen or whether you're at the computer, so its face stays asleep.
 - Without a compositor it still works, with harder corners and no shadow.
 - Volume and the moving bars need PulseAudio, or PipeWire with `pipewire-pulse`.
 - There's no tray icon. Right-click the island for the settings and to quit; opening the app again opens it too.
@@ -147,6 +160,8 @@ That uses an image called `ytm-build`, which needs Rust with the `x86_64-pc-wind
 | `src/app.rs` | the app: timers, the pointer, what opens and closes |
 | `src/island.rs` | the views, their layout, animation and clicks |
 | `src/prefs.rs` | the settings window |
+| `src/controls.rs` | Wi-Fi, Bluetooth, the hotspot, flight mode and brightness |
+| `src/face.rs` | the face that sleeps and says hi |
 | `src/settings.rs` | what's set, and its file |
 | `src/lyrics.rs` | finds a song's lyrics |
 | `src/marks.rs` | marked days, and the field to type in |
