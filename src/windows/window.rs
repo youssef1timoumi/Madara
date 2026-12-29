@@ -91,9 +91,26 @@ impl Window {
     pub fn show(&self, on: bool) {
         unsafe {
             let _ = ShowWindow(self.0, if on { SW_SHOWNOACTIVATE } else { SW_HIDE });
-            if on {
-                let _ = SetWindowPos(self.0, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            }
+        }
+        if on {
+            self.raise();
+        }
+    }
+
+    fn raise(&self) {
+        unsafe {
+            let _ = SetWindowPos(self.0, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
+
+    /// Goes back in front of ordinary windows. Windows can leave it behind them, even while
+    /// it still counts as always on top. Others that are always on top are left alone.
+    pub fn stay_on_top(&self) {
+        let ordinary = |w: HWND| unsafe { GetWindowLongW(w, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST.0 == 0;
+        // The order can change on the way up, so there's an end to it.
+        let mut above = std::iter::successors(Some(self.0), |w| unsafe { GetWindow(*w, GW_HWNDPREV) }.ok()).take(500);
+        if above.any(ordinary) {
+            self.raise();
         }
     }
 }
@@ -261,6 +278,9 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         }
         WM_TIMER if wp.0 == T_FULL => {
             app::step_aside();
+            if let Some(Some(win)) = with(|a| (!a.hidden).then_some(a.win)) {
+                win.stay_on_top();
+            }
             with(|a| {
                 a.remind();
                 a.look_around();

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- It stays above other windows. Something could push it behind them, and it stayed there.
+
 ## 0.3.0
 
 - With nothing playing the island has a small face instead of being a plain black block. Its eyes are open and blink while you use the computer. After 30 seconds without the mouse or a key it falls asleep, and it wakes up when you're back. (On Wayland it can't tell, and sleeps.)
