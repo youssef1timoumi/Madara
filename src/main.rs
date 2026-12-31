@@ -9,6 +9,7 @@ mod audio;
 mod controls;
 mod draw;
 mod island;
+mod link;
 mod lyrics;
 mod marks;
 mod media;
@@ -60,8 +61,8 @@ fn main() {
         sys::banners::end();
     }));
     #[cfg(feature = "snapshot")]
-    if let Some(dir) = std::env::args().skip_while(|a| a != "--snapshot").nth(1) {
-        snapshot::run(&dir).expect("snapshot");
+    if let [dir, only @ ..] = &std::env::args().skip_while(|a| a != "--snapshot").skip(1).collect::<Vec<_>>()[..] {
+        snapshot::run(dir, only.first().map(String::as_str)).expect("snapshot");
         return;
     }
     if let Err(e) = sys::run() {

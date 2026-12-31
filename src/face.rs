@@ -244,21 +244,25 @@ impl Island {
     }
 
     /// Two eyes, so far from the middle and so far open.
-    fn look(&self, (x, y): (f32, f32), apart: f32, open: f32) {
+    pub(super) fn look(&self, (x, y): (f32, f32), apart: f32, open: f32) {
         for x in [x - apart, x + apart] {
-            if open > 0.25 {
-                let high = 14.0 * open;
-                self.p.fill(r(x - 3.0, y - high / 2.0, 6.0, high), 3.0f32.min(high / 2.0), white(1.0));
-                continue;
-            }
-            // A closed one is a small bow, there and back.
-            let bow = (0..=8).map(|i| {
-                let t = i as f32 / 4.0 - 1.0;
-                (x + 4.0 * t, y - 1.2 + 2.8 * (1.0 - t * t))
-            });
-            let bow: Vec<_> = bow.clone().chain(bow.rev()).collect();
-            self.p.shape(&bow, 1.0, white(0.86));
+            self.eye((x, y), open);
         }
+    }
+
+    pub(super) fn eye(&self, (x, y): (f32, f32), open: f32) {
+        if open > 0.25 {
+            let high = 14.0 * open;
+            self.p.fill(r(x - 3.0, y - high / 2.0, 6.0, high), 3.0f32.min(high / 2.0), white(1.0));
+            return;
+        }
+        // A closed one is a small bow, there and back.
+        let bow = (0..=8).map(|i| {
+            let t = i as f32 / 4.0 - 1.0;
+            (x + 4.0 * t, y - 1.2 + 2.8 * (1.0 - t * t))
+        });
+        let bow: Vec<_> = bow.clone().chain(bow.rev()).collect();
+        self.p.shape(&bow, 1.0, white(0.86));
     }
 
     /// It wakes up, smiles, waves twice and says hello.

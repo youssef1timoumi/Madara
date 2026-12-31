@@ -27,7 +27,8 @@ fn art(a: [f32; 3], b: [f32; 3], accent: [f32; 3]) -> Option<Arc<Art>> {
     Some(Arc::new(Art { copies, glow: picture(GLOW, a, b), accent }))
 }
 
-pub fn run(dir: &str) -> Result<(), Box<dyn std::error::Error>> {
+/// `only` is one of the styles, or nothing for all of them.
+pub fn run(dir: &str, only: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(dir).unwrap();
     let toast = |app: &str, title: &str, body: &str, icon| Toast {
         app: app.into(),
@@ -54,6 +55,9 @@ pub fn run(dir: &str) -> Result<(), Box<dyn std::error::Error>> {
         ("right", 0, Edge::Right, 1.0),
         ("bottom", 0, Edge::Bottom, 1.0),
     ] {
+        if only.is_some_and(|o| o != style) {
+            continue;
+        }
         art::SCALE.store((scale * 1000.0) as u32, std::sync::atomic::Ordering::Relaxed);
         let mut set = Settings::default();
         set.set(K::Floating, floating);
@@ -213,7 +217,101 @@ pub fn run(dir: &str) -> Result<(), Box<dyn std::error::Error>> {
         i.set_controls(Some(crate::controls::Switches { wifi: Some(true), ..Default::default() }));
         shot(&mut i, "25-only-wifi", View::Open(Page::Music));
         i.set_controls(None);
+        i.deal_toast(1);
+        i.show(View::Peek(Peek::Toast));
+        for n in 0..5 {
+            i.dirty = true;
+            i.frame();
+            save(&format!("{dir}/{style}-7-lands-{n}.bmp"), &i.p);
+            std::thread::sleep(std::time::Duration::from_millis(90));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(700));
         shot(&mut i, "7-toast", View::Peek(Peek::Toast));
+        i.show(View::Pill);
+        for text in ["ok", "Are we still on for tonight? I can bring the projector and the speakers, but someone has to pick up the snacks on the way 🍿 and maybe a blanket"] {
+            i.add_toasts(vec![toast("Discord", "Mina", text, art([0.3, 0.4, 0.9], [0.4, 0.5, 1.0], [1.0; 3]))]);
+            i.deal_toast(1);
+            i.show(View::Peek(Peek::Toast));
+        }
+        i.hover(Some((CANVAS.0 / 2.0, 20.0)));
+        std::thread::sleep(std::time::Duration::from_millis(900));
+        shot(&mut i, "7b-toast-long", View::Peek(Peek::Toast));
+        i.hover(None);
+        shot(&mut i, "7c-grouped", View::Open(Page::Inbox));
+        for n in 0..6 {
+            i.add_toasts(vec![toast("Discord", "Mina", &format!("Message {n}"), art([0.3, 0.4, 0.9], [0.4, 0.5, 1.0], [1.0; 3]))]);
+        }
+        shot(&mut i, "7d-many", View::Open(Page::Inbox));
+        i.hover(Some((CANVAS.0 / 2.0, 120.0)));
+        i.wheel(-2.0);
+        shot(&mut i, "7e-scrolled", View::Open(Page::Inbox));
+        i.hover(None);
+        {
+            i.show(View::Pill);
+            shot(&mut i, "pill", View::Pill);
+            use crate::island::tricks::{ALL, Trick};
+            for (n, trick) in ALL.into_iter().enumerate() {
+                let most = if trick == Trick::Word { 3 } else { 4 };
+                for part in 0..most {
+                    i.demo_trick(trick, [0.35, 0.75, 1.1, 1.6][part]);
+                    i.frame();
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                    i.demo_trick(trick, [0.35, 0.75, 1.1, 1.6][part]);
+                    i.settle();
+                    i.dirty = true;
+                    i.frame();
+                    save(&format!("{dir}/{style}-trick-{n}-{part}.bmp"), &i.p);
+                }
+            }
+            i.show(View::Pill);
+        }
+        if i.has_phone() {
+            let mut now = crate::link::Now::default();
+            i.set_link(now.clone());
+            shot(&mut i, "26-connect", View::Open(Page::Phone));
+            now.on = true;
+            now.code = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRST/41837/192.168.1.20/DESKTOP-ABC1234.LOCAL".into();
+            i.set_link(now.clone());
+            shot(&mut i, "27-code", View::Open(Page::Phone));
+            (now.phone, now.here) = (Some("iPhone".into()), true);
+            i.set_link(now.clone());
+            shot(&mut i, "28-linked", View::Open(Page::Phone));
+            i.phone.over = true;
+            i.retarget();
+            shot(&mut i, "29-over", View::Open(Page::Phone));
+            i.phone.over = false;
+            let item = |name: &str, size, from_phone, there, art| crate::link::Item {
+                id: name.into(),
+                name: name.into(),
+                size,
+                path: name.into(),
+                from_phone,
+                there,
+                art,
+            };
+            now.items = vec![
+                item("IMG_4821.HEIC", 2_310_000, true, true, art([0.9, 0.5, 0.3], [0.2, 0.3, 0.6], [1.0; 3])),
+                item("Screenshot 2027-01-01 03.12.44.png", 412_000, false, true, art([0.2, 0.6, 0.4], [0.8, 0.9, 0.7], [1.0; 3])),
+                item("Thesis final (really).pdf", 8_100_000, false, false, None),
+            ];
+            i.set_link(now.clone());
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            i.demo_quiet();
+            shot(&mut i, "30-shelf", View::Open(Page::Phone));
+            now.here = false;
+            now.coming = Some(("a".into(), 0.42));
+            i.set_link(now.clone());
+            shot(&mut i, "31-coming", View::Open(Page::Phone));
+            i.show(View::Pill);
+            i.deal_file(&now.items[0], 3);
+            i.show(View::Peek(Peek::File));
+            std::thread::sleep(std::time::Duration::from_millis(900));
+            shot(&mut i, "32-file", View::Peek(Peek::File));
+            shot(&mut i, "30-shelf-2", View::Open(Page::Phone));
+            i.demo_press(Act::Link);
+            shot(&mut i, "33-code-again", View::Open(Page::Phone));
+            i.demo_press(Act::Link);
+        }
         shot(&mut i, "8-song", View::Peek(Peek::Song));
         shot(&mut i, "9-volume", View::Peek(Peek::Volume));
         shot(&mut i, "10-power", View::Peek(Peek::Power));

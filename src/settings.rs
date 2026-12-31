@@ -41,13 +41,19 @@ pub enum K {
     Controls,
     /// Whether things move: as the system says, always or never.
     Motion,
+    /// The page for the iPhone.
+    Phone,
+    /// How often the face does something by itself: never, sometimes, often.
+    Tricks,
     /// Not kept in the file.
     Start,
     /// A button, not a setting.
     Center,
+    /// Another: the face does its next trick.
+    Try,
 }
 
-const KEPT: usize = 23;
+const KEPT: usize = 25;
 /// The timing that changes nothing: it counts tenths of a second from here.
 pub const ON_TIME: i32 = 150;
 /// Name in the file, value at first, and the most it can be.
@@ -75,6 +81,8 @@ const ALL: [(K, &str, i32, i32); KEPT] = [
     (K::Hello, "say_hi", 1, 1),
     (K::Controls, "quick_controls", 1, 1),
     (K::Motion, "animations", 0, 2),
+    (K::Phone, "iphone_page", 1, 1),
+    (K::Tricks, "eyes_play", 1, 2),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

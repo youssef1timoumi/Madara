@@ -9,6 +9,7 @@ mod front;
 pub mod media;
 pub mod net;
 pub mod prefs;
+pub mod share;
 pub mod sound;
 pub mod start;
 pub mod toasts;

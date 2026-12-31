@@ -4,7 +4,7 @@ use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::Foundation::SIZE;
-use windows::Win32::Graphics::Gdi::{DeleteObject, HPALETTE};
+use windows::Win32::Graphics::Gdi::{DeleteObject, HBITMAP, HPALETTE};
 use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SHCreateMemStream, SIIGBF_ICONONLY};
 use windows::core::{HSTRING, Interface, Result};
 
@@ -46,13 +46,22 @@ unsafe fn read_scaled(bytes: &[u8]) -> Result<(Copies, Vec<u8>)> {
 pub fn of_app(place: &str) -> Option<Art> {
     let picture = || unsafe {
         let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(place), None)?;
-        let bitmap = item.GetImage(SIZE { cx: 128, cy: 128 }, SIIGBF_ICONONLY)?;
-        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-        let copied = wic.CreateBitmapFromHBITMAP(bitmap, HPALETTE::default(), WICBitmapUsePremultipliedAlpha);
-        let _ = DeleteObject(bitmap.into());
-        scale(&wic, &copied?.cast()?)
+        of_bitmap(item.GetImage(SIZE { cx: 128, cy: 128 }, SIIGBF_ICONONLY)?)
     };
-    picture().ok().map(|p| crate::art::finish(p.0, p.1))
+    picture().ok()
+}
+
+/// From a picture the shell made, which is freed.
+pub unsafe fn of_bitmap(bitmap: HBITMAP) -> Result<Art> {
+    unsafe {
+        let copied = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).and_then(|wic: IWICImagingFactory| {
+            Ok((wic.CreateBitmapFromHBITMAP(bitmap, HPALETTE::default(), WICBitmapUsePremultipliedAlpha)?, wic))
+        });
+        let _ = DeleteObject(bitmap.into());
+        let (picture, wic) = copied?;
+        let (copies, glow) = scale(&wic, &picture.cast()?)?;
+        Ok(crate::art::finish(copies, glow))
+    }
 }
 
 unsafe fn scale(wic: &IWICImagingFactory, frame: &IWICBitmapSource) -> Result<(Copies, Vec<u8>)> {

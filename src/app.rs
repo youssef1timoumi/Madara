@@ -2,11 +2,14 @@
 //! threads, for the island's window. The window itself is the system's.
 
 use std::cell::RefCell;
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use crate::island::{self, Ask, CANVAS, Island, Page, Peek, View};
+use crate::island::{self, Ask, CANVAS, Island, Page, Peek, PhoneDo, View};
+use crate::link::{self, Link};
 use crate::settings::{K, Settings};
 use crate::sys::{self, Point, Rect, Window};
 use crate::{art, controls, draw, lyrics, media, prefs, sound, toasts, when};
@@ -37,6 +40,8 @@ pub enum Wake {
     Sounds,
     /// Wi-Fi and the other switches.
     Controls,
+    /// The phone, or the files shared with it.
+    Link,
 }
 
 /// What the keyboard does while a reason is typed.
@@ -56,6 +61,9 @@ pub struct App {
     pub win: Window,
     pub island: Island,
     media: Sender<media::Cmd>,
+    link: Arc<Link>,
+    /// A screenshot is awaited on the clipboard: how that was, and since when.
+    shot: Option<(u32, Instant)>,
     screen: Rect,
     /// Where the button went down on the island, until it moves enough to drag it.
     grab: Option<Point>,
@@ -106,7 +114,10 @@ pub fn start(win: Window) -> Result<(), String> {
     toasts::start(move || to.send(Wake::Toasts));
     sound::start(move || to.send(Wake::Sounds));
     controls::start(move || to.send(Wake::Controls));
+    let link = Link::start(crate::settings::dir().join("link.json"), sys::share::downloads().join(crate::NAME), move || to.send(Wake::Link));
     let app = App {
+        link,
+        shot: None,
         win,
         island,
         media,
@@ -122,6 +133,7 @@ pub fn start(win: Window) -> Result<(), String> {
     APP.with(|a| *a.borrow_mut() = Some(app));
     with(|a| {
         a.read_animations();
+        a.island.set_link(a.link.now());
         a.arm_clock();
         a.win.timer(T_FULL, Some(1000));
         // Once it's known what plays.
@@ -179,6 +191,9 @@ pub fn released(at: (f32, f32)) {
         Some(Some(Ask::Bluetooth)) => sys::open_bluetooth(),
         Some(Some(Ask::Type)) => sys::take_keyboard(),
         Some(Some(Ask::Typed)) => give_keyboard_back(),
+        Some(Some(Ask::Phone(what))) => {
+            with(|a| a.phone(what));
+        }
         _ => {}
     }
 }
@@ -244,6 +259,9 @@ impl App {
         if self.island.notice(here) {
             self.greet();
         }
+        if !self.hidden && self.grab.is_none() && self.island.play_sometimes() {
+            self.after_peek();
+        }
     }
 
     /// The clock only wakes the app as the minute turns.
@@ -272,6 +290,13 @@ impl App {
                 self.island.still_bars();
                 self.island.dirty = true;
             }
+        }
+        #[cfg(windows)]
+        if self.island.watches()
+            && let Some(p) = sys::cursor()
+        {
+            let (x, y) = self.island.middle();
+            self.island.doing.gaze = (p.x as f32 - x, p.y as f32 - y);
         }
         if let Some(area) = self.island.frame() {
             self.win.reach(self.island.reach());
@@ -364,7 +389,7 @@ impl App {
             }
             T_ENTER => {
                 self.win.timer(T_ENTER, None);
-                let toast = self.island.view() == View::Peek(Peek::Toast);
+                let toast = matches!(self.island.view(), View::Peek(Peek::Toast | Peek::File));
                 if self.pointed() && !toast && self.grab.is_none() && !matches!(self.island.view(), View::Open(_)) {
                     let page = if self.island.track.is_some() { self.island.page } else { self.idle_page() };
                     self.island.show(View::Open(page));
@@ -405,6 +430,8 @@ impl App {
             self.island.drop_it();
             self.island.set.save();
             prefs::refresh();
+            self.island.play_dizzy();
+            self.after_peek();
         }
         was
     }
@@ -450,6 +477,7 @@ impl App {
             self.island.set_track(track);
             self.island.add_toasts(inbox.into_iter().rev().collect());
             self.island.set_sounds(sounds);
+            self.island.forget_phone_pictures();
             // The cover again, at its new size.
             art::SCALE.store((scale * 1000.0) as u32, Ordering::Relaxed);
             let _ = self.media.send(media::Cmd::Sessions);
@@ -501,10 +529,12 @@ impl App {
             Wake::Toasts => {
                 let new = std::mem::take(&mut *toasts::NEW.lock().unwrap());
                 if !new.is_empty() && self.island.set.on(K::Toasts) {
+                    let n = new.len();
                     self.island.add_toasts(new);
                     if self.island.sings() {
                         self.island.ring();
                     } else {
+                        self.island.deal_toast(n);
                         self.peek(Peek::Toast);
                     }
                 }
@@ -537,6 +567,16 @@ impl App {
             Wake::Controls => {
                 let now = controls::NOW.lock().unwrap().clone();
                 self.island.set_controls(now);
+            }
+            Wake::Link => {
+                self.island.set_link(self.link.now());
+                let news = self.link.news();
+                if let Some(last) = news.last()
+                    && !matches!(self.island.view(), View::Open(_))
+                {
+                    self.island.deal_file(last, news.len());
+                    self.peek(Peek::File);
+                }
             }
             Wake::Device => {
                 self.island.audio.reopen();
@@ -606,7 +646,119 @@ impl App {
 
     /// Opens without being pointed at, so it closes by itself.
     pub fn open_for_a_while(&mut self) {
-        self.island.show(View::Open(self.island.page));
+        self.open_page(self.island.page);
+    }
+}
+
+/// Files are dragged over the island, or away from it: whether it takes them.
+#[cfg(windows)]
+pub fn files_over(on: bool) -> bool {
+    with(|a| {
+        if on && (!a.island.has_phone() || a.dragging) {
+            return false;
+        }
+        a.island.phone.over = on;
+        if on {
+            a.win.timer(T_LEAVE, None);
+            a.win.timer(T_PEEK, None);
+            a.island.peek_until = None;
+            a.island.show(View::Open(Page::Phone));
+        } else {
+            a.win.timer(T_LEAVE, Some(a.island.patience().max(1500)));
+        }
+        a.island.retarget();
+        true
+    }) == Some(true)
+}
+
+/// The face shows the next thing it can do.
+pub fn play_next() {
+    with(|a| {
+        a.island.play_next();
+        a.after_peek();
+    });
+}
+
+/// Puts files on the shelf that the phone sees.
+#[cfg(windows)]
+pub fn share(files: Vec<PathBuf>) {
+    let Some(link) = with(|a| a.link.clone()) else { return };
+    // Their pictures take a moment.
+    std::thread::spawn(move || link.add(files));
+}
+
+impl App {
+    fn phone(&mut self, what: PhoneDo) {
+        let item = |id: &str| self.link.now().items.into_iter().find(|i| i.id == id);
+        match what {
+            PhoneDo::Connect => self.link.turn_on(),
+            PhoneDo::Unlink => self.link.turn_off(),
+            PhoneDo::Paste => self.paste(),
+            PhoneDo::Screenshot => {
+                // The island isn't to be on it.
+                self.island.show(View::Pill);
+                self.shot = Some((sys::share::clip_count(), Instant::now()));
+                sys::share::screenshot();
+            }
+            PhoneDo::Open(id) => match item(&id) {
+                Some(i) if link::harmless(&i.path) => sys::open(i.path.to_string_lossy().into_owned()),
+                Some(i) => sys::share::reveal(i.path),
+                None => {}
+            },
+            PhoneDo::Copy(id) => {
+                let done = item(&id).is_some_and(|i| sys::share::copy_file(&self.win, &i.path));
+                self.island.say(if done { "Copied" } else { "Can't copy it" });
+            }
+            PhoneDo::Away(id) => self.link.remove(&id),
+        }
+    }
+
+    /// Shares what's on the clipboard.
+    fn paste(&mut self) {
+        let link = self.link.clone();
+        match sys::share::clipboard() {
+            Some(sys::share::Clip::Files(files)) => {
+                std::thread::spawn(move || link.add(files));
+            }
+            Some(sys::share::Clip::Picture(png)) => {
+                let now = when::now();
+                let name = format!("Screenshot {} {:02}.{:02}.{:02}.png", when::date(&now, "yyyy-MM-dd"), now.hour, now.minute, now.second);
+                std::thread::spawn(move || {
+                    let path = link.place(&name).and_then(|p| std::fs::write(&p, png).map(|_| p));
+                    match path {
+                        Ok(path) => {
+                            link.add(vec![path]);
+                        }
+                        Err(e) => crate::log(&format!("phone: can't keep the picture: {e}")),
+                    }
+                });
+            }
+            None => self.island.say("Nothing to paste"),
+        }
+    }
+
+    /// Once a second: what's new about the phone that nothing tells of.
+    pub fn look_at_phone(&mut self) {
+        if let Some((count, since)) = self.shot {
+            if sys::share::clip_count() != count && sys::share::has_picture() {
+                self.shot = None;
+                self.paste();
+                self.open_page(Page::Phone);
+            } else if since.elapsed() > Duration::from_secs(90) {
+                self.shot = None;
+            }
+        }
+        if self.island.view() == View::Open(Page::Phone) {
+            self.island.hush();
+            let now = self.link.now();
+            if now.here != self.island.phone_is_here() {
+                self.island.set_link(now);
+            }
+        }
+    }
+
+    fn open_page(&mut self, page: Page) {
+        self.island.show(View::Open(page));
         self.win.timer(T_LEAVE, Some(4000));
     }
 }

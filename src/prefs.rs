@@ -47,7 +47,10 @@ const LEFT: &[Card] = &[
             Switch(K::Percent, "Battery percentage"),
         ],
     ),
-    ("Pages", &[Switch(K::Inbox, "Notifications"), Switch(K::Month, "Calendar"), Switch(K::Sound, "Sound"), Switch(K::Controls, "Quick controls")]),
+    ("Pages", &[Switch(K::Inbox, "Notifications"), Switch(K::Month, "Calendar"), Switch(K::Sound, "Sound"), Switch(K::Controls, "Quick controls"),
+        #[cfg(windows)]
+        Switch(K::Phone, "iPhone"),
+    ]),
     ("Lyrics", &[Switch(K::Lyrics, "Show lyrics")]),
 ];
 const RIGHT: &[Card] = &[
@@ -65,6 +68,8 @@ const RIGHT: &[Card] = &[
         Choice(K::Click, "Open when", &[("Pointed at", 0), ("Clicked", 1)]),
         Switch(K::FullScreen, "Hide in full screen"),
         Switch(K::Hello, "Say hi now and then"),
+        Choice(K::Tricks, "Eyes play", &[("Off", 0), ("Sometimes", 1), ("Often", 2)]),
+        Buttons(K::Try, "What the eyes can do", &[("Show next", 0)]),
         Switch(K::Start, crate::sys::START),
     ]),
 ];
@@ -179,6 +184,8 @@ fn change(k: K, to: i32) {
     } else if k == K::Alone && to != 0 && crate::toasts::DENIED.load(Ordering::Relaxed) {
         // They'd show nowhere: the user has to let the island read them first.
         crate::sys::open("ms-settings:privacy-notifications".into());
+    } else if k == K::Try {
+        crate::app::play_next();
     } else {
         crate::app::change(|set| {
             // Notifications have to show somewhere.
@@ -330,7 +337,7 @@ impl Prefs {
                 return Some(match rows[self.focus?] {
                     Switch(K::Start, _) => (K::Start, !start as i32),
                     Switch(k, _) => (*k, !set.on(*k) as i32),
-                    Buttons(k, ..) => (*k, set.get(K::Edge)),
+                    Buttons(k, _, all) => (*k, if all.len() == 1 { all[0].1 } else { set.get(K::Edge) }),
                     Slider(k, ..) => (*k, set.get(*k) + step),
                     Choice(k, _, options) => {
                         let i = options.iter().position(|o| o.1 == set.get(*k)).unwrap_or(0) as i32;

@@ -408,6 +408,7 @@ pub fn run() -> Result<(), Fail> {
                     with(|a| {
                         a.remind();
                         a.look_around();
+                        a.look_at_phone();
                     });
                     looks += 1;
                     if looks % POWER == 0 {

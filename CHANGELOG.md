@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Notifications look different: a card in the app's colors that grows with the text, with the icon jumping in and the words after it. Two lines of the text show instead of one. Press the × to put it away.
+- The notifications page keeps the last 50 instead of 20, and scrolls. Point at one to remove only that one.
+- Share files with an iPhone, both ways (on Windows): scan the code on the new *iPhone* page with the app in `ios/`. Drag files onto the island, or paste them, or take a screenshot there.
+- The face does things by itself now and then: it says a word, follows your pointer, winks, looks around, yawns, juggles its eyes, falls in love or gets dizzy. *Eyes play* in the settings sets how often.
 - It stays above other windows. Something could push it behind them, and it stayed there.
 
 ## 0.3.0

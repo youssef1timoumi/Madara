@@ -35,6 +35,7 @@ const WM_LYRICS: u32 = WM_APP + 7;
 const WM_EYES: u32 = WM_APP + 20;
 const WM_SOUNDS: u32 = WM_APP + 21;
 const WM_CONTROLS: u32 = WM_APP + 22;
+const WM_LINK: u32 = WM_APP + 23;
 
 thread_local! {
     /// The window that had the keyboard before a reason was typed.
@@ -61,6 +62,7 @@ impl Window {
             Wake::Eyes => (WM_EYES, 0),
             Wake::Sounds => (WM_SOUNDS, 0),
             Wake::Controls => (WM_CONTROLS, 0),
+            Wake::Link => (WM_LINK, 0),
         };
         unsafe {
             let _ = PostMessageW(Some(self.0), msg, WPARAM(w), LPARAM(0));
@@ -87,6 +89,15 @@ impl Window {
 
     /// The part of the window that takes the pointer: here that's what isn't see-through.
     pub fn reach(&self, _: RECT) {}
+
+    pub fn handle(&self) -> HWND {
+        self.0
+    }
+
+    #[cfg(test)]
+    pub fn none() -> Self {
+        Self(HWND::default())
+    }
 
     pub fn show(&self, on: bool) {
         unsafe {
@@ -167,6 +178,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         // An app bar without a place of its own: it's told when an app goes full screen.
         let mut bar = app_bar(hwnd);
         SHAppBarMessage(ABM_NEW, &mut bar);
+        super::share::take_drops(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
 
         let mut msg = MSG::default();
@@ -261,7 +273,10 @@ fn point(lp: LPARAM) -> (f32, f32) {
 
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
-        WM_DESTROY => unsafe { PostQuitMessage(0) },
+        WM_DESTROY => {
+            super::share::no_drops(hwnd);
+            unsafe { PostQuitMessage(0) }
+        }
         // The app may not start with Windows the next time.
         WM_ENDSESSION if wp.0 != 0 => super::banners::end(),
         WM_TRAY => match lp.0 as u32 {
@@ -284,6 +299,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             with(|a| {
                 a.remind();
                 a.look_around();
+                a.look_at_phone();
             });
         }
         WM_TIMER => {
@@ -352,6 +368,9 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         }
         WM_CONTROLS => {
             with(|a| a.wake(Wake::Controls));
+        }
+        WM_LINK => {
+            with(|a| a.wake(Wake::Link));
         }
         WM_MOUSEMOVE => {
             let mut t = TRACKMOUSEEVENT {

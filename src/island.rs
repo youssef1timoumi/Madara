@@ -33,6 +33,13 @@ mod face;
 pub use face::IDLE;
 #[path = "news.rs"]
 mod news;
+#[path = "toast_page.rs"]
+mod toast_page;
+#[path = "tricks.rs"]
+pub mod tricks;
+#[path = "phone_page.rs"]
+mod phone_page;
+pub use phone_page::Do as PhoneDo;
 
 /// The window, large enough for every view and its shadow.
 pub const CANVAS: (f32, f32) = (440.0, 454.0);
@@ -82,8 +89,7 @@ const LISTENS: Color = Color(1.0, 0.8, 0.2, 1.0);
 const WATCHES: Color = Color(1.0, 0.27, 0.23, 1.0);
 const GREEN: Color = Color(0.30, 0.86, 0.46, 1.0);
 /// Kept in the list.
-const KEEP: usize = 20;
-const ROWS: usize = 3;
+const KEEP: usize = 50;
 /// How much a little bar grows.
 const BAR: f32 = 10.0;
 /// The pill's thickness with a song, and its cover in it.
@@ -107,6 +113,7 @@ pub enum Page {
     Inbox,
     Month,
     Sound,
+    Phone,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -121,6 +128,10 @@ pub enum Peek {
     Eyes,
     /// It wakes up and waves.
     Hello,
+    /// A file came from the phone.
+    File,
+    /// The face does something by itself.
+    Trick,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -140,6 +151,9 @@ pub enum Act {
     Mute,
     Page(Page),
     Toast(usize),
+    /// Puts away the card, or all of the app's that's in the list.
+    Dismiss,
+    Away(usize),
     Clear,
     Settings,
     Lyrics,
@@ -169,6 +183,15 @@ pub enum Act {
     Switch(What),
     Bluetooth,
     Light,
+    /// The phone's code, or back from it.
+    Link,
+    Unlink,
+    Paste,
+    Shot,
+    /// A file on the shelf.
+    File(usize),
+    CopyFile(usize),
+    DropFile(usize),
 }
 
 /// What the window has to do for a click.
@@ -184,6 +207,8 @@ pub enum Ask {
     Type,
     /// Give it back.
     Typed,
+    /// Something for the link with the phone.
+    Phone(PhoneDo),
 }
 
 /// Where the song's lyrics are.
@@ -362,6 +387,11 @@ pub struct Island {
     lined: bool,
     icons: Vec<(Arc<Art>, Option<Picture>)>,
     sounds: SoundPage,
+    card: toast_page::Card,
+    /// How far the list in the page is scrolled.
+    list: Spring,
+    pub doing: tricks::Doing,
+    pub phone: phone_page::PhonePage,
     pics: Option<Pictures>,
 
     view: View,
@@ -448,6 +478,10 @@ impl Island {
             lined: false,
             icons: Vec::new(),
             sounds: SoundPage::default(),
+            card: Default::default(),
+            list: Spring::new(0.0),
+            doing: Default::default(),
+            phone: Default::default(),
             pics: None,
             view: View::Pill,
             from: View::Pill,
@@ -516,6 +550,7 @@ impl Island {
             self.place_lines();
         }
         if view != self.view {
+            self.list = Spring::new(0.0);
             // Turning back halfway goes on from there.
             self.turn = if view == self.from { (1.0 - self.turn).clamp(0.0, 1.0) } else { 0.0 };
             (self.from, self.view) = (self.view, view);
@@ -555,6 +590,7 @@ impl Island {
         self.round = Spring::new(self.roundness());
         self.shadow = Spring::new(if self.view == View::Pill { 0.0 } else { 1.0 });
         self.glide = (Spring::new(0.0), Spring::new(0.0));
+        self.list = Spring::new(self.list.to);
         (self.turn, self.swap) = (1.0, 1.0);
         self.sleep = self.sleeps() as u8 as f32;
         self.woke = self.up() as u8 as f32;
@@ -1117,11 +1153,17 @@ impl Island {
         self.marks.get(self.today).filter(|r| !r.is_empty()).unwrap_or("You marked this day")
     }
 
+    /// It needs the clipboard and dropped files, which only Windows has here so far.
+    pub fn has_phone(&self) -> bool {
+        cfg!(windows) && self.set.on(K::Phone)
+    }
+
     pub fn pages(&self) -> Vec<Page> {
         let mut pages = vec![Page::Music];
         pages.extend(self.set.on(K::Inbox).then_some(Page::Inbox));
         pages.extend(self.set.on(K::Month).then_some(Page::Month));
         pages.extend(self.set.on(K::Sound).then_some(Page::Sound));
+        pages.extend(self.has_phone().then_some(Page::Phone));
         pages
     }
 
@@ -1215,7 +1257,8 @@ impl Island {
     fn size(&self, view: View) -> (f32, f32) {
         match view {
             View::Pill => self.pill_size(),
-            View::Peek(Peek::Toast) => (356.0, 62.0),
+            View::Peek(Peek::Toast | Peek::File) => self.card_size(),
+            View::Peek(Peek::Trick) => self.trick_size(),
             View::Peek(Peek::Song) => (300.0, 54.0),
             View::Peek(Peek::Volume) => (232.0, 38.0),
             View::Peek(Peek::Power) => (190.0, 38.0),
@@ -1225,9 +1268,10 @@ impl Island {
             View::Open(page) => {
                 let page = match page {
                     Page::Music => MUSIC + self.lyrics_room() + self.controls_room(),
-                    Page::Inbox => 66.0 + 50.0 * self.inbox.len().clamp(1, ROWS) as f32,
+                    Page::Inbox => self.inbox_height(),
                     Page::Month => MONTH + if self.typing.is_some() { TYPING } else { 0.0 },
                     Page::Sound => self.sounds.height(),
+                    Page::Phone => self.phone_height(),
                 };
                 (WIDE, page + self.under())
             }
@@ -1323,7 +1367,7 @@ impl Island {
     }
 
     pub fn moving(&self) -> bool {
-        self.turn < 1.0 || self.swap < 1.0 || self.stirs() || self.pops() || ![&self.w, &self.h, &self.gap, &self.round, &self.shadow, &self.scroll, &self.trail, &self.glide.0, &self.glide.1].iter().all(|s| s.still())
+        self.turn < 1.0 || self.swap < 1.0 || self.stirs() || self.pops() || self.lands() || self.tricks() || !self.list.still() || ![&self.w, &self.h, &self.gap, &self.round, &self.shadow, &self.scroll, &self.trail, &self.glide.0, &self.glide.1].iter().all(|s| s.still())
     }
 
     /// Whether the little bars should be dancing.
@@ -1419,7 +1463,13 @@ impl Island {
     }
 
     pub fn add_toasts(&mut self, new: Vec<Toast>) {
-        for toast in new {
+        for mut toast in new {
+            // An app's icon is kept once, however much it tells.
+            let alike = |t: &&Toast| t.app_id == toast.app_id && t.app == toast.app;
+            let same = |a: &&Arc<Art>| toast.icon.as_ref().is_some_and(|b| a.copies == b.copies);
+            if let Some(known) = self.inbox.iter().filter(alike).filter_map(|t| t.icon.as_ref()).find(same).cloned() {
+                toast.icon = Some(known);
+            }
             self.inbox.insert(0, toast);
         }
         self.inbox.truncate(KEEP);
@@ -1442,19 +1492,20 @@ impl Island {
 
     pub fn peek(&mut self, peek: Peek) {
         // Nothing pushes aside what the user opened, or a notification except another.
-        let reading = matches!(self.view, View::Peek(Peek::Toast | Peek::Day));
-        let busy = matches!(self.view, View::Open(_)) || (reading && peek != Peek::Toast);
+        let reading = matches!(self.view, View::Peek(Peek::Toast | Peek::Day | Peek::File));
+        let busy = matches!(self.view, View::Open(_)) || (reading && !matches!(peek, Peek::Toast | Peek::File));
         self.dirty = true;
         if busy {
             return;
         }
         let secs = match peek {
-            Peek::Toast => 5.0,
+            Peek::Toast | Peek::File => self.card_time(),
             Peek::Song => 2.6,
             Peek::Volume => 1.4,
             Peek::Power => 2.4,
             Peek::Day => 8.0,
             Peek::Eyes => 3.0,
+            Peek::Trick => self.trick_time(),
             Peek::Hello => face::HELLO,
         };
         self.peek_until = Some(Instant::now() + Duration::from_secs_f32(secs));
@@ -1521,7 +1572,7 @@ impl Island {
             return Some(Ask::Media(Cmd::Seek(to)));
         }
         match self.view {
-            View::Pill | View::Peek(Peek::Song | Peek::Volume | Peek::Power | Peek::Eyes | Peek::Hello) => {
+            View::Pill | View::Peek(Peek::Song | Peek::Volume | Peek::Power | Peek::Eyes | Peek::Hello | Peek::Trick) => {
                 self.show(View::Open(self.page));
                 return None;
             }
@@ -1529,6 +1580,19 @@ impl Island {
                 self.shown = (self.today.0, self.today.1);
                 self.show(View::Open(Page::Month));
                 return None;
+            }
+            View::Peek(Peek::Toast | Peek::File) if self.zone(at) == Some(Act::Dismiss) => {
+                if self.view == View::Peek(Peek::Toast) && !self.inbox.is_empty() {
+                    self.inbox.remove(0);
+                    self.load_icons();
+                }
+                self.show(View::Pill);
+                return None;
+            }
+            View::Peek(Peek::File) => {
+                let open = self.carded();
+                self.show(View::Pill);
+                return open.map(Ask::Phone);
             }
             View::Peek(Peek::Toast) => {
                 let id = self.inbox.first().map(|t| t.app_id.clone());
@@ -1574,6 +1638,14 @@ impl Island {
                 None
             }
             Act::Toast(i) => self.inbox.get(i).map(|t| Ask::OpenApp(t.app_id.clone())),
+            Act::Away(i) => {
+                self.put_away_toast(i);
+                None
+            }
+            act @ (Act::Link | Act::Unlink | Act::Paste | Act::Shot | Act::File(_) | Act::CopyFile(_) | Act::DropFile(_)) => {
+                self.press_phone(act).map(Ask::Phone)
+            }
+            Act::Dismiss => None,
             Act::Clear => {
                 self.inbox.clear();
                 self.icons.clear();
@@ -1657,7 +1729,7 @@ impl Island {
 
     /// The wheel turns the pages, or the volume over the pill and the volume's slider.
     pub fn wheel(&mut self, notches: f32) {
-        if self.wheel_sounds(notches) || self.wheel_light(notches) {
+        if self.wheel_sounds(notches) || self.wheel_light(notches) || self.wheel_list(notches) {
             return;
         }
         if let Some(Act::Later(_)) = self.hot {
@@ -1709,6 +1781,8 @@ impl Island {
             let nod = if !self.animate { 1.0 } else { dt / face::NOD } * if self.sleeps() { 1.0 } else { -1.0 };
             self.sleep = (self.sleep + nod).clamp(0.0, 1.0);
             self.rouse(dt);
+            self.follow_pointer(dt);
+            self.roll(dt);
         }
         self.dirty = false;
         self.strip = None;
@@ -1759,8 +1833,12 @@ impl Island {
         let body = self.body();
         // All but invisible: the pointer pushed to the screen's edge still finds the pill.
         self.p.fill(self.between(), 0.0, Color(0.0, 0.0, 0.0, 1.0 / 255.0));
-        let glow = self.pics.as_ref().and_then(|p| p.glow.as_ref()).filter(|_| self.set.on(K::Tint));
-        let glow = glow.map(|g| (g, self.lit())).filter(|g| g.1 > 0.0);
+        // A card shines in its app's colors, else the song's cover does.
+        let glow = match self.view {
+            View::Peek(Peek::Toast | Peek::File) => self.card.glow().map(|g| (g, 0.3 * self.turn)),
+            _ => self.pics.as_ref().and_then(|p| p.glow.as_ref()).map(|g| (g, self.lit())),
+        };
+        let glow = glow.filter(|g| g.1 > 0.0 && self.set.on(K::Tint));
         let hangs = self.edge().filter(|_| !self.set.on(K::Floating));
         self.p.body(body, self.radius(), hangs, self.shadow.at.clamp(0.0, 1.0), glow);
         // At rest the bars are painted by themselves, over what's kept of the cover.
@@ -1781,6 +1859,10 @@ impl Island {
             self.p.capsules(floor, &bars, white(1.0), &self.under);
         }
         self.zones = zones;
+        // The list moved under the pointer.
+        if !self.list.still() {
+            self.hot = self.mouse.and_then(|at| self.zone(at));
+        }
         Some(())
     }
 
@@ -1816,13 +1898,14 @@ impl Island {
         self.p.off.set(off);
         match view {
             View::Pill => self.pill(w, h),
-            View::Peek(Peek::Toast) => self.peek_toast(w, h),
+            View::Peek(Peek::Toast | Peek::File) => self.peek_card(w, zones),
             View::Peek(Peek::Song) => self.peek_song(w, h),
             View::Peek(Peek::Volume) => self.peek_volume(w, h),
             View::Peek(Peek::Power) => self.peek_power(w, h),
             View::Peek(Peek::Day) => self.peek_day(w, h),
             View::Peek(Peek::Eyes) => self.peek_eyes(w, h),
             View::Peek(Peek::Hello) => self.peek_hello(w, h),
+            View::Peek(Peek::Trick) => self.peek_trick(w, h),
             View::Open(page) => {
                 let full = h;
                 let h = h - self.under();
@@ -1835,6 +1918,7 @@ impl Island {
                     Page::Inbox => self.inbox(w, h, zones),
                     Page::Month => self.month(w, zones),
                     Page::Sound => self.sound_page(w, zones),
+                    Page::Phone => self.phone_page(w, zones),
                 }
                 if self.marked_today() {
                     self.reminder(w, full, zones);
@@ -1983,11 +2067,6 @@ impl Island {
         }
     }
 
-    fn peek_toast(&self, w: f32, h: f32) {
-        let Some(t) = self.inbox.first() else { return };
-        self.row(t, r(14.0, 0.0, w - 32.0, h));
-    }
-
     /// An app's icon, or its first letter.
     fn app_icon(&self, art: Option<&Arc<Art>>, app: &str, a: R) {
         let bitmap = art.and_then(|i| self.icons.iter().find(|(a, _)| Arc::ptr_eq(a, i)));
@@ -1999,20 +2078,6 @@ impl Island {
                 self.p.text(&first, a, a.h * 0.47, Semibold, Center, white(0.9));
             }
         }
-    }
-
-    /// A notification: its app's icon, the title over the text, and when.
-    fn row(&self, t: &Toast, a: R) {
-        let (_, cy) = a.mid();
-        self.app_icon(t.icon.as_ref(), &t.app, r(a.x, cy - 17.0, 34.0, 34.0));
-        let x = a.x + 46.0;
-        let right = a.x + a.w;
-        let age = 34.0;
-        let one = t.body.is_empty();
-        let y = if one { cy - 10.0 } else { cy - 19.0 };
-        self.p.text(&t.title, r(x, y, right - x - age, 20.0), 13.5, Semibold, Left, white(0.96));
-        self.p.text(&when::ago(t.at), r(right - age, y, age, 20.0), 11.5, Regular, Right, white(0.45));
-        self.p.text(&t.body, r(x, cy, right - x, 18.0), 12.5, Regular, Left, white(0.62));
     }
 
     fn peek_song(&self, w: f32, h: f32) {
@@ -2061,6 +2126,7 @@ impl Island {
         let name = match page {
             Page::Inbox => "Notifications",
             Page::Sound => "Sound",
+            Page::Phone => "iPhone",
             _ => "",
         };
         if !name.is_empty() {
@@ -2215,34 +2281,6 @@ impl Island {
         self.p.icon(icon, r(0.0, cy - 40.0, w, 26.0), 20.0, white(0.4));
         self.p.text(title, r(EDGE, cy - 10.0, w - 2.0 * EDGE, 20.0), 14.0, Semibold, Center, white(0.9));
         self.p.text(text, r(EDGE, cy + 10.0, w - 2.0 * EDGE, 18.0), 12.0, Regular, Center, white(0.5));
-    }
-
-    fn inbox(&self, w: f32, h: f32, zones: &mut Vec<(R, Act)>) {
-        if self.inbox.is_empty() {
-            let denied = toasts::DENIED.load(std::sync::atomic::Ordering::Relaxed);
-            let cy = 34.0 + (h - 54.0) / 2.0;
-            let (title, text) = match (self.set.on(K::Toasts), denied) {
-                (false, _) => ("Notifications are off", "Turn them on in the settings"),
-                (_, true) => sys::DENIED,
-                _ => ("All caught up", "New notifications show up here"),
-            };
-            self.p.text(title, r(EDGE, cy - 20.0, w - 2.0 * EDGE, 20.0), 14.0, Semibold, Center, white(0.9));
-            self.p.text(text, r(EDGE, cy, w - 2.0 * EDGE, 18.0), 12.0, Regular, Center, white(0.5));
-            return;
-        }
-        for (i, t) in self.inbox.iter().take(ROWS).enumerate() {
-            let a = r(EDGE - 8.0, 38.0 + 50.0 * i as f32, w - 2.0 * EDGE + 16.0, 48.0);
-            if self.hot == Some(Act::Toast(i)) {
-                self.p.fill(a, 15.0, white(0.08));
-            }
-            self.row(t, r(a.x + 8.0, a.y, a.w - 16.0, a.h));
-            zones.push((a, Act::Toast(i)));
-        }
-        let clear = r(EDGE + 98.0, 12.0, 50.0, 22.0);
-        let hot = self.hot == Some(Act::Clear);
-        self.p.fill(clear, 11.0, white(if hot { 0.2 } else { 0.1 }));
-        self.p.text("Clear", clear, 11.5, Semibold, Center, white(if hot { 1.0 } else { 0.75 }));
-        zones.push((clear, Act::Clear));
     }
 
     fn lyrics_button(&self, a: R, zones: &mut Vec<(R, Act)>) {
