@@ -38,6 +38,15 @@ see() {
 }
 # shellcheck disable=SC2046 # It's two numbers.
 tap() { see "$1"; adb shell input tap $(find "$1"); }
+# Presses the first of these that Android's question for a permission has.
+allow() {
+    for right in "$@"; do
+        at=$(find "$right")
+        # shellcheck disable=SC2086 # It's two numbers.
+        if [ -n "$at" ]; then adb shell input tap $at; return; fi
+    done
+    fail "Android doesn't ask for \"$1\""
+}
 
 for _ in $(seq 300); do [ -s "$MADARA_CODE" ] && break; sleep 1; done
 [ -s "$MADARA_CODE" ] || fail "the computer doesn't answer"
@@ -51,11 +60,7 @@ see "Scan the code"
 shot 1-welcome
 tap "Scan the code"
 sleep 2
-for right in "While using the app" "Allow only while using the app" "Allow"; do
-    at=$(find "$right")
-    # shellcheck disable=SC2086
-    if [ -n "$at" ]; then adb shell input tap $at; break; fi
-done
+allow "While using the app" "Allow only while using the app" "Allow"
 see "Point at the code on your computer"
 sleep 3
 shot 2-scan
@@ -76,10 +81,9 @@ adb shell mkdir -p /sdcard/Pictures/Screenshots
 adb shell screencap -p /sdcard/Pictures/Screenshots/Screenshot_1.png
 adb shell content call --uri content://media --method scan_volume --arg external_primary > /dev/null 2>&1 || true
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/Screenshots/Screenshot_1.png > /dev/null
-adb shell pm grant $app android.permission.READ_MEDIA_IMAGES 2> /dev/null || adb shell pm grant $app android.permission.READ_EXTERNAL_STORAGE
-adb shell input keyevent HOME
-sleep 1
-adb shell am start -W -n $app/.MainActivity > /dev/null
+tap "Show my latest screenshot"
+sleep 2
+allow "Allow all" "Allow"
 see "Latest screenshot"
 tap "Send"
 see "From this phone"

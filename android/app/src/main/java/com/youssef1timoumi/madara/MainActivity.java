@@ -288,7 +288,7 @@ public final class MainActivity extends Activity implements Model.Watcher {
     }
 
     private void look() {
-        if (!allowed()) return;
+        if (!allowed() || isDestroyed()) return;
         painter.execute(() -> {
             Files.Screenshot now = Files.latest(this);
             main.post(() -> {
@@ -340,6 +340,9 @@ public final class MainActivity extends Activity implements Model.Watcher {
         if (code != ALLOW) return;
         if (allowed()) {
             look();
+            // Android's list of photos may hear of it a moment later.
+            main.postDelayed(this::look, 1000);
+            main.postDelayed(this::look, 4000);
         } else if (asked && !shouldShowRequestPermissionRationale(rights()[0])) {
             // Android doesn't ask again: it's in the settings then.
             startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
