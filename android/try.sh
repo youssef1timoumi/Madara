@@ -29,25 +29,34 @@ screen() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true; a
 find() {
     screen | tr '>' '\n' | grep -iF -e " text=\"$1\"" -e "content-desc=\"$1\"" | head -1 | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | awk '{print int(($1 + $3) / 2), int(($2 + $4) / 2)}'
 }
+# A slow emulator's own launcher hangs at times, and Android's message about it is in the way. If it's
+# about this app, the last check here finds it in the log.
+clear_way() {
+    at=$(find "Wait")
+    # shellcheck disable=SC2086 # It's two numbers.
+    [ -z "$at" ] || adb shell input tap $at
+}
 see() {
-    for _ in $(seq 20); do
-        [ -n "$(find "$1")" ] && return
-        # A slow emulator's own launcher hangs at times, and its message is in the way.
-        at=$(find "Wait")
-        # shellcheck disable=SC2086 # It's two numbers.
-        [ -z "$at" ] || adb shell input tap $at
+    for _ in $(seq 30); do
+        at=$(find "$1")
+        [ -n "$at" ] && return
+        clear_way
         sleep 1
     done
     fail "\"$1\" isn't on the screen"
 }
-# shellcheck disable=SC2046 # It's two numbers.
-tap() { see "$1"; adb shell input tap $(find "$1"); }
+# shellcheck disable=SC2086 # It's two numbers.
+tap() { see "$1"; adb shell input tap $at; }
 # Presses the first of these that Android's question for a permission has.
 allow() {
-    for right in "$@"; do
-        at=$(find "$right")
-        # shellcheck disable=SC2086 # It's two numbers.
-        if [ -n "$at" ]; then adb shell input tap $at; return; fi
+    for _ in $(seq 15); do
+        for right in "$@"; do
+            at=$(find "$right")
+            # shellcheck disable=SC2086 # It's two numbers.
+            if [ -n "$at" ]; then adb shell input tap $at; return; fi
+        done
+        clear_way
+        sleep 1
     done
     fail "Android doesn't ask for \"$1\""
 }
