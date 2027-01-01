@@ -52,6 +52,9 @@ for _ in $(seq 300); do [ -s "$MADARA_CODE" ] && break; sleep 1; done
 [ -s "$MADARA_CODE" ] || fail "the computer doesn't answer"
 adb install -r "$apk" > /dev/null
 adb logcat -c || true
+# A slow emulator's own apps may hang, and their message would be in the way.
+adb shell settings put global hide_error_dialogs 1
+adb shell input keyevent BACK
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 
@@ -117,4 +120,5 @@ if adb logcat -d -b crash | grep -q "$app"; then
     adb logcat -d -b crash | head -40
     fail "it crashed"
 fi
+if adb logcat -d | grep -q "ANR in $app"; then fail "it hung"; fi
 echo "It all works"

@@ -3,6 +3,8 @@
 Shares screenshots, photos and files with [Madara](../README.md) on your Windows computer, both ways.
 It needs Android 10 or newer, and is very small.
 
+<img src="../docs/android.png" width="840" alt="The app before it's linked, with files shared both ways, and in another app's share menu.">
+
 ## Install
 
 Open `madara-…-android.apk` from the [latest release](../../../releases/latest) on the phone. Android asks once
