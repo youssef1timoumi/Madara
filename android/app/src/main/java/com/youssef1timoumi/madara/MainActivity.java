@@ -323,7 +323,9 @@ public final class MainActivity extends Activity implements Model.Watcher {
             card.addView(small, new LinearLayout.LayoutParams(Ui.dp(this, 62), Ui.dp(this, 108)));
             LinearLayout text = Ui.column(this);
             text.addView(Ui.text(this, "Latest screenshot", 17, Color.WHITE, true));
-            text.addView(Ui.text(this, DateUtils.getRelativeTimeSpanString(shot.at, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString(), 14, Ui.SOFT, false));
+            long now = System.currentTimeMillis();
+            CharSequence when = now - shot.at < DateUtils.MINUTE_IN_MILLIS ? "Just now" : DateUtils.getRelativeTimeSpanString(shot.at, now, DateUtils.MINUTE_IN_MILLIS);
+            text.addView(Ui.text(this, when.toString(), 14, Ui.SOFT, false));
             TextView send = Ui.button(this, "Send", v -> send(Collections.singletonList(shot.uri)));
             send.setMinHeight(Ui.dp(this, 44));
             text.addView(send, Ui.at(this, Ui.WRAP, Ui.WRAP, 0, 12, 0, 0));
