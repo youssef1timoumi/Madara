@@ -67,8 +67,8 @@ jobs:
           $p = Start-Process (Get-Item *.exe).FullName -PassThru
           $null = $p.Handle
           if ($p.WaitForExit(15000)) {
-            Get-Content "$env:APPDATA\Madara\log.txt" -ErrorAction SilentlyContinue
-            "It closed, with code 0x{0:X8}" -f $p.ExitCode
+            $log = (Get-Content "$env:APPDATA\Madara\log.txt" -ErrorAction SilentlyContinue | Select-Object -Last 20) -join "%0A"
+            "::error::It closed, with code 0x{0:X8}%0A{1}" -f $p.ExitCode, $log
             if ($p.ExitCode -ne 0) { exit 1 }
           } else {
             "It's running"

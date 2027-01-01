@@ -32,6 +32,10 @@ find() {
 see() {
     for _ in $(seq 20); do
         [ -n "$(find "$1")" ] && return
+        # A slow emulator's own launcher hangs at times, and its message is in the way.
+        at=$(find "Wait")
+        # shellcheck disable=SC2086 # It's two numbers.
+        [ -z "$at" ] || adb shell input tap $at
         sleep 1
     done
     fail "\"$1\" isn't on the screen"
@@ -52,9 +56,6 @@ for _ in $(seq 300); do [ -s "$MADARA_CODE" ] && break; sleep 1; done
 [ -s "$MADARA_CODE" ] || fail "the computer doesn't answer"
 adb install -r "$apk" > /dev/null
 adb logcat -c || true
-# A slow emulator's own apps may hang, and their message would be in the way.
-adb shell settings put global hide_error_dialogs 1
-adb shell input keyevent BACK
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 
