@@ -2,6 +2,7 @@
 //! threads, for the island's window. The window itself is the system's.
 
 use std::cell::RefCell;
+#[cfg(windows)]
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
