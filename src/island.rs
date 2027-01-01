@@ -2176,7 +2176,7 @@ impl Island {
         let name = match page {
             Page::Inbox => "Notifications",
             Page::Sound => "Sound",
-            Page::Phone => "iPhone",
+            Page::Phone => "Phone",
             _ => "",
         };
         if !name.is_empty() {

@@ -1,4 +1,4 @@
-//! The page for the iPhone: a QR code to link it, and then the shelf of files that both see.
+//! The page for the phone: a QR code to link it, and then the shelf of files that both see.
 
 use super::*;
 use crate::link::{self, Item, Now};
@@ -94,7 +94,7 @@ impl Island {
 
     /// Files came from the phone: the card for them.
     pub fn deal_file(&mut self, item: &Item, count: usize) {
-        let from = self.phone.now.phone.clone().unwrap_or_else(|| "iPhone".into());
+        let from = self.phone.now.phone.clone().unwrap_or_else(|| "Phone".into());
         let kind = if link::harmless(&item.path) { "Press to open it" } else { "Press to show it in its folder" };
         let text = format!("{} · {kind}", link::size_text(item.size));
         self.phone.card = Some(item.id.clone());
@@ -158,7 +158,7 @@ impl Island {
             self.shelf(w, zones);
         } else {
             self.p.icon('\u{E8EA}', r(0.0, 42.0, w, 28.0), 23.0, white(0.55));
-            self.p.text("Connect your iPhone", r(EDGE, 74.0, w - 2.0 * EDGE, 20.0), 14.0, Semibold, Center, white(0.95));
+            self.p.text("Connect your phone", r(EDGE, 74.0, w - 2.0 * EDGE, 20.0), 14.0, Semibold, Center, white(0.95));
             let text = "Photos, screenshots and files, both ways";
             self.p.text(text, r(EDGE, 94.0, w - 2.0 * EDGE, 18.0), 12.0, Regular, Center, white(0.55));
             self.button(r(w / 2.0 - 56.0, 120.0, 112.0, 30.0), Act::Link, None, "Show code", true, zones);
@@ -212,8 +212,8 @@ impl Island {
         }
         let x = panel.x + side + 18.0;
         let room = w - EDGE - x;
-        self.p.text("Scan with your iPhone", r(x, 46.0, room, 20.0), 14.0, Semibold, Left, white(0.97));
-        for (i, text) in ["Open its Camera, point it here", "and tap the link. Madara has", "to be on the iPhone already."].into_iter().enumerate() {
+        self.p.text("Scan with your phone", r(x, 46.0, room, 20.0), 14.0, Semibold, Left, white(0.97));
+        for (i, text) in ["Open the Madara app on it and", "press \"Scan the code\". On an", "iPhone its Camera works too."].into_iter().enumerate() {
             self.p.text(text, r(x, 68.0 + 16.0 * i as f32, room, 16.0), 12.0, Regular, Left, white(0.62));
         }
         let (text, c) = match (now.trouble, &now.phone) {
@@ -245,7 +245,7 @@ impl Island {
             self.p.icon('\u{E898}', r(a.x, cy - 28.0, a.w, 22.0), 17.0, white(ink * 0.8));
             let text = if p.over { "Let go to share" } else { "Drop files here" };
             self.p.text(text, r(a.x, cy - 6.0, a.w, 18.0), 13.0, Semibold, Center, white(ink));
-            self.p.text("They show up on your iPhone", r(a.x, cy + 11.0, a.w, 16.0), 11.5, Regular, Center, white(0.5));
+            self.p.text("They show up on your phone", r(a.x, cy + 11.0, a.w, 16.0), 11.5, Regular, Center, white(0.5));
         }
         // Under them: what can be added, and how the phone is.
         let y = TOP + list + 4.0;
@@ -253,7 +253,7 @@ impl Island {
         self.button(r(EDGE + 86.0, y, 116.0, 30.0), Act::Shot, Some('\u{E7A8}'), "Screenshot", false, zones);
         let x = EDGE + 214.0;
         let room = w - EDGE - 30.0 - x;
-        let name = p.now.phone.as_deref().unwrap_or("iPhone");
+        let name = p.now.phone.as_deref().unwrap_or("Phone");
         let (text, c, shade) = match (&p.said, &p.now.coming, p.now.trouble) {
             (Some((said, _)), ..) => (said.clone(), BLUE, 0.9),
             (_, Some((_, part)), _) => (format!("Coming… {:.0}%", part * 100.0), BLUE, 0.9),
@@ -297,9 +297,9 @@ impl Island {
         let right = a.x + a.w - if hot { 60.0 } else { 10.0 };
         self.p.text(&item.name, r(x, cy - 18.0, right - x, 19.0), 13.0, Semibold, Left, white(0.96));
         let about = match (item.from_phone, item.there) {
-            (true, _) => "from your iPhone",
-            (_, true) => "on your iPhone too",
-            _ => "ready for your iPhone",
+            (true, _) => "from your phone",
+            (_, true) => "on your phone too",
+            _ => "ready for your phone",
         };
         let text = format!("{} · {about}", link::size_text(item.size));
         self.p.text(&text, r(x, cy, right - x, 17.0), 11.5, Regular, Left, white(0.55));

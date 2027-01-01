@@ -1,0 +1,56 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Both apps and the computer's Madara have the version in Cargo.toml.
+def version = (file('../../Cargo.toml').text =~ /(?m)^version = "(\d+)\.(\d+)\.(\d+)"/)[0]
+
+android {
+    namespace 'com.youssef1timoumi.madara'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.youssef1timoumi.madara'
+        // Android 10: older ones have no Downloads folder that apps can share.
+        minSdk 29
+        targetSdk 36
+        versionName "${version[1]}.${version[2]}.${version[3]}"
+        versionCode version[1].toInteger() * 10000 + version[2].toInteger() * 100 + version[3].toInteger()
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            // The same source gives the same app, whoever builds it.
+            vcsInfo.include = false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    dependenciesInfo {
+        includeInApk = false
+    }
+    lint {
+        // It's one language, and a small app that draws its own views.
+        disable 'SetTextI18n', 'HardcodedText', 'GradleDependency', 'AndroidGradlePluginVersion', 'OldTargetApi'
+        warningsAsErrors false
+        abortOnError true
+        textReport true
+    }
+    testOptions.unitTests.all {
+        testLogging {
+            events 'passed', 'failed', 'skipped'
+            exceptionFormat 'full'
+        }
+        outputs.upToDateWhen { false }
+    }
+}
+
+dependencies {
+    // Reads the QR code. All the rest is Android's own.
+    implementation 'com.google.zxing:core:3.5.3'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

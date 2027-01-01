@@ -1,4 +1,4 @@
-//! The link with the user's iPhone: a shelf of files both can put things on and take them
+//! The link with the user's phone: a shelf of files both can put things on and take them
 //! from. The phone asks, this computer answers, over the home network or Tailscale's.
 //!
 //! The QR code has a key that's made here and goes nowhere else. All that's sent is sealed
@@ -582,7 +582,7 @@ impl Link {
         match ask["op"].as_str().unwrap_or("") {
             "hello" => {
                 let name: String = ask["name"].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(40).collect();
-                let name = if name.trim().is_empty() { "iPhone".into() } else { name.trim().to_string() };
+                let name = if name.trim().is_empty() { "Phone".into() } else { name.trim().to_string() };
                 let new = s.phone.as_ref() != Some(&name);
                 s.phone = Some(name);
                 if new {
@@ -958,10 +958,10 @@ mod tests {
         assert!(!near("8.8.8.8".parse().unwrap()) && !near("100.1.1.1".parse().unwrap()));
     }
 
-    /// For the live test of ios/LinkCore: answers it for a minute. The code goes in the file
+    /// For the live tests of the phone apps: answers them for a minute. The code goes in the file
     /// that MADARA_CODE names.
     #[test]
-    #[ignore = "waits for the iPhone app's test"]
+    #[ignore = "waits for a phone app's test"]
     fn serves_live() {
         let dir = std::env::temp_dir().join(format!("madara-test-live-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -981,7 +981,32 @@ mod tests {
         assert_eq!(names, ["From the phone 🎉.bin", "empty.txt"]);
     }
 
-    /// Both apps have to agree on this, to the bit: LinkCore's test has the same bytes.
+    /// For android/try.sh: a computer for the app in an emulator, until the file that
+    /// MADARA_STOP names is there. Shares what's in MADARA_SHELF, and what comes goes in MADARA_GOT.
+    #[test]
+    #[ignore = "waits for the Android app"]
+    fn serves_an_emulator() {
+        let of = |name: &str| PathBuf::from(std::env::var(name).unwrap());
+        let (got, stop) = (of("MADARA_GOT"), of("MADARA_STOP"));
+        std::fs::create_dir_all(&got).unwrap();
+        let link = Link::start(got.join("link.json"), got.clone(), || {});
+        link.turn_on();
+        std::thread::sleep(Duration::from_millis(300));
+        link.add(std::fs::read_dir(of("MADARA_SHELF")).unwrap().map(|f| f.unwrap().path()).collect());
+        let code = {
+            let s = link.state();
+            // What the emulator calls the computer it's on.
+            code(&s.key.unwrap(), s.port, &["10.0.2.2".into()])
+        };
+        std::fs::write(of("MADARA_CODE"), format!("{SCHEME}{code}")).unwrap();
+        let end = Instant::now() + Duration::from_secs(1200);
+        while !stop.exists() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        link.turn_off();
+    }
+
+    /// The apps have to agree on this, to the bit: their tests have the same bytes.
     #[test]
     fn sealed_as_on_the_phone() {
         let key: Key = std::array::from_fn(|i| i as u8);

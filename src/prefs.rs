@@ -49,7 +49,7 @@ const LEFT: &[Card] = &[
     ),
     ("Pages", &[Switch(K::Inbox, "Notifications"), Switch(K::Month, "Calendar"), Switch(K::Sound, "Sound"), Switch(K::Controls, "Quick controls"),
         #[cfg(windows)]
-        Switch(K::Phone, "iPhone"),
+        Switch(K::Phone, "Phone"),
     ]),
     ("Lyrics", &[Switch(K::Lyrics, "Show lyrics")]),
 ];

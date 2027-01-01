@@ -41,7 +41,7 @@ pub enum K {
     Controls,
     /// Whether things move: as the system says, always or never.
     Motion,
-    /// The page for the iPhone.
+    /// The page for the phone.
     Phone,
     /// How often the face does something by itself: never, sometimes, often.
     Tricks,

@@ -43,7 +43,7 @@ final class Model: ObservableObject {
 
     func scanned(_ text: String) {
         guard let new = Pairing(text) else {
-            trouble = "That's not a code from Madara. It's on the iPhone page, when you press \"Show code\"."
+            trouble = "That's not a code from Madara. It's on the Phone page on your computer, when you press \"Show code\"."
             return
         }
         // The same computer again keeps what's here.

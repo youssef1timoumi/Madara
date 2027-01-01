@@ -16,7 +16,7 @@ struct Welcome: View {
             Text("Share screenshots, photos and files\nbetween this iPhone and your computer.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary).padding(.top, 6)
             VStack(alignment: .leading, spacing: 18) {
-                step(1, "Open Madara on your computer and go to its iPhone page.")
+                step(1, "Open Madara on your computer and go to its Phone page.")
                 step(2, "Press \"Show code\".")
                 step(3, "Scan it, here or with the Camera app.")
             }
