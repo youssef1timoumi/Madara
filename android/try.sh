@@ -27,7 +27,7 @@ shot() { sleep 1; adb exec-out screencap -p > "$out/$1.png"; }
 screen() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true; adb shell cat /sdcard/ui.xml 2> /dev/null || true; }
 # The middle of the first thing on the screen with this text or name.
 find() {
-    screen | tr '>' '\n' | grep -iE "(text|content-desc)=\"$1\"" | head -1 | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | awk '{print int(($1 + $3) / 2), int(($2 + $4) / 2)}'
+    screen | tr '>' '\n' | grep -iF -e " text=\"$1\"" -e "content-desc=\"$1\"" | head -1 | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | awk '{print int(($1 + $3) / 2), int(($2 + $4) / 2)}'
 }
 see() {
     for _ in $(seq 20); do
