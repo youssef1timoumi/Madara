@@ -1,0 +1,10 @@
+version: 1
+bundleID: com.youssef1timoumi.madara
+product: Madara
+infoPath: Support/Info.plist
+entitlementsPath: Support/Madara.entitlements
+iconPath: Support/AppIcon.png
+extensions:
+  - product: MadaraShare
+    infoPath: Support/Share.plist
+    entitlementsPath: Support/Madara.entitlements

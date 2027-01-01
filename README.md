@@ -34,6 +34,26 @@ or a key for 30 seconds. Every hour it says hi, unless you turn that off in the 
 
 <img src="docs/hello.gif" width="840" alt="The face sleeps, wakes up as the mouse moves, waves, blinks, and makes way for a song and its lyrics.">
 
+Now and then it does something by itself: says a word, follows your pointer, winks, looks around,
+yawns, or gets dizzy after you carried it to another edge. *Eyes play* in the settings makes that
+more or less often, or never, and *Show next* shows them one by one.
+
+### Your iPhone (Windows only so far)
+
+Put a file or a screenshot on the island and it's on your iPhone. Send one from the iPhone, and the
+island shows it coming. Link them once: press *Show code* on the iPhone page and scan it.
+
+- **To the iPhone:** drag files onto the island, or press *Paste* or *Screenshot* on the page.
+- **To the computer:** in the iPhone app your latest screenshot is one tap away, and *Madara* is in the
+  share sheet of every other app. Files land in `Downloads\Madara`.
+- **Nobody in between:** they go straight from one to the other over your Wi-Fi, sealed with a key that's
+  only in the code. On different networks it works with [Tailscale](https://tailscale.com) on both.
+
+Nothing listens on your network until you press *Show code*. Then Windows asks once whether Madara may:
+allow it on private networks. The iPhone app isn't in the App Store: [how to install it](ios/README.md).
+
+<img src="docs/iphone.png" width="840" alt="The iPhone page with its code, and with files shared both ways.">
+
 ### Quick controls
 
 A row under the player: Wi-Fi, the Bluetooth settings, the hotspot (Windows only), flight mode, and the
@@ -44,7 +64,8 @@ doesn't have isn't shown, and *Quick controls* in the settings hides all of it.
 
 ### Notifications
 
-They pop up as they arrive (click to open the app), and the latest three have a page of their own.
+Each comes down as a card in its app's colors, with the whole title and two lines of the text. Press it
+to open the app, or the × to put it away. The last 50 have a page of their own, to scroll through.
 While words are sung, only the app's icon swings beside them, and opening the island shows what you missed.
 
 On Windows, turn on *Hide Windows' own pop-ups* in the settings to see each notification once, here.
@@ -86,7 +107,7 @@ gets out of the way while an app is full screen.
 
 <img src="docs/drag.gif" width="840" alt="Dragging the island from the top edge to the right one.">
 
-Scroll on it to change the volume, or while it's open to change pages. The settings are behind the
+Scroll on it to change the volume, or while it's open to change pages (over a long list, to go through that). The settings are behind the
 gear, or a right-click:
 
 <img src="docs/settings.png" width="840" alt="The settings window.">
@@ -128,7 +149,8 @@ NixOS doesn't run programs built for other distributions: build it from source t
 
 While the lyrics button is on, a song's title, artist and length go to [LRCLIB](https://lrclib.net) and
 [Unison](https://unison.betterlyrics.org), to find its lyrics. It's off until you press it. On Linux, a
-cover that a player only gives a link to is fetched from that link. That's all. Notifications are kept in
+cover that a player only gives a link to is fetched from that link. Files you share with your iPhone go
+to it directly, encrypted, and nowhere else. That's all. Notifications are kept in
 memory only, and your settings and marked days stay in files on your computer.
 
 ## Build
@@ -162,6 +184,10 @@ That uses an image called `ytm-build`, which needs Rust with the `x86_64-pc-wind
 | `src/prefs.rs` | the settings window |
 | `src/controls.rs` | Wi-Fi, Bluetooth, the hotspot, flight mode and brightness |
 | `src/face.rs` | the face that sleeps and says hi |
+| `src/tricks.rs` | what the face does by itself |
+| `src/toast_page.rs` | the card for a notification, and lists that scroll |
+| `src/link.rs`, `src/phone_page.rs` | the link with the iPhone, and its page |
+| `ios/` | the iPhone app |
 | `src/settings.rs` | what's set, and its file |
 | `src/lyrics.rs` | finds a song's lyrics |
 | `src/marks.rs` | marked days, and the field to type in |
