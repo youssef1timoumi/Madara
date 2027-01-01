@@ -21,10 +21,11 @@ if [ -n "$missing" ]; then
         has sudo || stop "There's no sudo here." "Install these yourself:$missing"
         as=sudo
     fi
+    ! has pacman || missing=$(echo "$missing" | sed 's/python3/python/')
     # shellcheck disable=SC2086 # They're several words.
     if has apt-get; then $as apt-get update -q && $as apt-get install -qy $missing
     elif has dnf; then $as dnf install -qy $missing
-    elif has pacman; then $as pacman -S --needed --noconfirm $(echo "$missing" | sed 's/python3/python/')
+    elif has pacman; then $as pacman -Sy --needed --noconfirm $missing
     elif has zypper; then $as zypper -n install $missing
     else stop "I don't know this Linux's packages." "Install these yourself, and run this again:$missing"; fi
 fi

@@ -9,7 +9,7 @@ tmp=$(mktemp -d)
 curl -fsSL "https://github.com/xtool-org/xtool/releases/download/$version/xtool.app.zip" -o "$tmp/xtool.zip"
 echo "$sum  $tmp/xtool.zip" | shasum -a 256 -c -
 ditto -xk "$tmp/xtool.zip" "$tmp"
-xtool=$(find "$tmp/xtool.app" -type f -name xtool -perm +111 | head -1)
+xtool=$tmp/xtool.app/Contents/Resources/bin/xtool
 "$xtool" --version
 "$xtool" dev build -c release --ipa
 ls -l xtool/Madara.ipa

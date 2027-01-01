@@ -24,7 +24,7 @@ esac
 
 # The xtool that 1-set-up.sh put here, or one that was there already.
 find_xtool() {
-    for x in "$home/xtool-$version/usr/bin/xtool" "$home/xtool-$version/xtool.app/Contents/MacOS/xtool" "$(command -v xtool || true)"; do
+    for x in "$home/xtool-$version/usr/bin/xtool" "$home/xtool-$version/xtool.app/Contents/Resources/bin/xtool" "$(command -v xtool || true)"; do
         if [ -n "$x" ] && [ -x "$x" ]; then xtool=$x; return 0; fi
     done
     return 1
