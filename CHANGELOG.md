@@ -1,12 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
-- Notifications look different: a card in the app's colors that grows with the text, with the icon jumping in and the words after it. Two lines of the text show instead of one. Press the × to put it away.
-- The notifications page keeps the last 50 instead of 20, and scrolls. Point at one to remove only that one.
+- Notifications look different: a card in the app's colors drops out of the island, with the icon jumping in and two lines of the text. What you haven't seen yet from the same app lies under it: point at the card to spread it out. Two buttons on the card: × removes it, and the arrow puts it away but keeps it in the list.
+- The notifications page has one pile for each app. Point at a pile or press it to see all of it. It keeps the last 50 instead of 20, and scrolls. The × removes one, or a whole pile.
+- On Windows, apps that give their notifications no icon show the one from the start menu instead of a letter.
+- At the left and right of the screen, the dots for the microphone and camera are above the eyes.
 - Share files with an iPhone, both ways (on Windows): scan the code on the new *iPhone* page with the app in `ios/`. Drag files onto the island, or paste them, or take a screenshot there.
 - The face does things by itself now and then: it says a word, follows your pointer, winks, looks around, yawns, juggles its eyes, falls in love or gets dizzy. *Eyes play* in the settings sets how often.
 - It stays above other windows. Something could push it behind them, and it stayed there.
+
+**Windows 10 and 11:** quit Madara, download the new `.exe` and open it. Nothing to install. It isn't signed, so Windows may ask first: *More info*, then *Run anyway*.
+**Linux:** `.deb` for Debian, Ubuntu and Mint; `.rpm` for Fedora and openSUSE; `.pkg.tar.zst` for Arch; `.apk` for Alpine; `.tar.gz` for the rest.
 
 ## 0.3.0
 

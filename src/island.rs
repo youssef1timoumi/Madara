@@ -151,8 +151,15 @@ pub enum Act {
     Mute,
     Page(Page),
     Toast(usize),
+    /// Unfolds an app's notifications, or folds them again; puts all of them away.
+    Pile(usize),
+    AwayPile(usize),
+    /// One of those under the card.
+    Row(usize),
     /// Puts away the card, or all of the app's that's in the list.
     Dismiss,
+    /// The card goes, and what it showed stays in the list.
+    Tuck,
     Away(usize),
     Clear,
     Settings,
@@ -272,6 +279,11 @@ fn bounce(t: f32) -> f32 {
     1.0 + 2.4 * left.powi(3) + 1.4 * left.powi(2)
 }
 
+/// What leaves the pill at rest: nothing, or a card that hangs under it.
+fn rests(view: View) -> bool {
+    matches!(view, View::Pill | View::Peek(Peek::Toast | Peek::File))
+}
+
 struct Typing {
     day: Day,
     field: Field,
@@ -388,6 +400,7 @@ pub struct Island {
     icons: Vec<(Arc<Art>, Option<Picture>)>,
     sounds: SoundPage,
     card: toast_page::Card,
+    piles: toast_page::Piles,
     /// How far the list in the page is scrolled.
     list: Spring,
     pub doing: tricks::Doing,
@@ -479,6 +492,7 @@ impl Island {
             icons: Vec::new(),
             sounds: SoundPage::default(),
             card: Default::default(),
+            piles: Default::default(),
             list: Spring::new(0.0),
             doing: Default::default(),
             phone: Default::default(),
@@ -551,6 +565,7 @@ impl Island {
         }
         if view != self.view {
             self.list = Spring::new(0.0);
+            self.look_at_page(view);
             // Turning back halfway goes on from there.
             self.turn = if view == self.from { (1.0 - self.turn).clamp(0.0, 1.0) } else { 0.0 };
             (self.from, self.view) = (self.view, view);
@@ -575,7 +590,8 @@ impl Island {
         (self.w.to, self.h.to) = (w, h);
         self.gap.to = self.set.gap();
         self.round.to = self.roundness();
-        self.shadow.to = if self.view == View::Pill { 0.0 } else { 1.0 };
+        self.shadow.to = if rests(self.view) { 0.0 } else { 1.0 };
+        self.aim_card();
         self.dirty = true;
         if !self.animate {
             self.settle();
@@ -588,7 +604,8 @@ impl Island {
         self.h = Spring::new(h);
         self.gap = Spring::new(self.set.gap());
         self.round = Spring::new(self.roundness());
-        self.shadow = Spring::new(if self.view == View::Pill { 0.0 } else { 1.0 });
+        self.shadow = Spring::new(if rests(self.view) { 0.0 } else { 1.0 });
+        self.settle_cards();
         self.glide = (Spring::new(0.0), Spring::new(0.0));
         self.list = Spring::new(self.list.to);
         (self.turn, self.swap) = (1.0, 1.0);
@@ -1064,7 +1081,7 @@ impl Island {
         self.used() != (false, false)
     }
 
-    /// How much longer their dots make the pill: at its far end, or below an upright one.
+    /// How much longer their dots make the pill: at its far end, or on top of an upright one.
     fn eyes_room(&self) -> (f32, f32) {
         match (self.any_used(), self.upright() && !self.talks()) {
             (false, _) => (0.0, 0.0),
@@ -1079,13 +1096,16 @@ impl Island {
         let n = cam as u8 + mic as u8;
         // Side by side where it's wide and thin.
         let room = self.eyes_room();
+        let wide = n.saturating_sub(1) as f32 * 5.5;
         let (cx, cy, row) = match room {
             (0.0, 0.0) => (w / 2.0, h / 2.0, !self.upright()),
-            (0.0, _) => (w / 2.0, h - 11.5, true),
+            // Above the eyes, in the corner at the screen's edge.
+            (0.0, _) if self.edge() == Some(Edge::Right) => (w - 11.0 - wide, 12.0, true),
+            (0.0, _) => (11.0 + wide, 12.0, true),
             _ if self.edge() == Some(Edge::Right) => (11.5, h / 2.0, false),
             _ => (w - 11.5, h / 2.0, false),
         };
-        let mut at = -(n.saturating_sub(1) as f32) * 5.5;
+        let mut at = -wide;
         for (_, color, hollow) in [(cam, WATCHES, false), (mic, LISTENS, self.eyes.muted)].into_iter().filter(|d| d.0) {
             let (x, y) = if row { (cx + at, cy) } else { (cx, cy + at) };
             let a = r(x - EYE / 2.0, y - EYE / 2.0, EYE, EYE);
@@ -1256,8 +1276,8 @@ impl Island {
 
     fn size(&self, view: View) -> (f32, f32) {
         match view {
-            View::Pill => self.pill_size(),
-            View::Peek(Peek::Toast | Peek::File) => self.card_size(),
+            // A card hangs under the pill, which stays as it is.
+            View::Pill | View::Peek(Peek::Toast | Peek::File) => self.pill_size(),
             View::Peek(Peek::Trick) => self.trick_size(),
             View::Peek(Peek::Song) => (300.0, 54.0),
             View::Peek(Peek::Volume) => (232.0, 38.0),
@@ -1285,7 +1305,7 @@ impl Island {
     /// How round the corners are: around a cover alone they follow its own.
     fn roundness(&self) -> f32 {
         let (w, h) = self.size(self.view);
-        let alone = self.view == View::Pill && !self.sleeps() && (!self.set.on(K::Clock) || self.talks());
+        let alone = rests(self.view) && !self.sleeps() && (!self.set.on(K::Clock) || self.talks());
         if alone { 18.0 } else { (w.min(h) / 2.0).min(34.0) }
     }
 
@@ -1358,21 +1378,21 @@ impl Island {
 
     /// The island's part of the window, with the gap to its edge.
     pub fn covers(&self, at: (f32, f32)) -> bool {
-        self.body().has(at) || self.between().has(at)
+        self.body().has(at) || self.between().has(at) || self.on_card(at)
     }
 
     /// The pixels of the window the island covers.
     pub fn reach(&self) -> Rect {
-        self.p.pixels(self.body())
+        self.p.pixels(self.with_card(self.body()))
     }
 
     pub fn moving(&self) -> bool {
-        self.turn < 1.0 || self.swap < 1.0 || self.stirs() || self.pops() || self.lands() || self.tricks() || !self.list.still() || ![&self.w, &self.h, &self.gap, &self.round, &self.shadow, &self.scroll, &self.trail, &self.glide.0, &self.glide.1].iter().all(|s| s.still())
+        self.turn < 1.0 || self.swap < 1.0 || self.stirs() || self.pops() || self.lands() || self.cards_move() || self.tricks() || !self.list.still() || ![&self.w, &self.h, &self.gap, &self.round, &self.shadow, &self.scroll, &self.trail, &self.glide.0, &self.glide.1].iter().all(|s| s.still())
     }
 
     /// Whether the little bars should be dancing.
     pub fn lively(&self) -> bool {
-        let shown = matches!(self.view, View::Pill | View::Peek(Peek::Song) | View::Open(Page::Music));
+        let shown = rests(self.view) || matches!(self.view, View::Peek(Peek::Song) | View::Open(Page::Music));
         shown && !self.power.saver && self.track.as_ref().is_some_and(|t| t.playing)
     }
 
@@ -1522,6 +1542,8 @@ impl Island {
             self.hot = hot;
             self.dirty = true;
         }
+        self.point_at_pile();
+        self.fan_card();
     }
 
     fn zone(&self, at: (f32, f32)) -> Option<Act> {
@@ -1582,11 +1604,24 @@ impl Island {
                 return None;
             }
             View::Peek(Peek::Toast | Peek::File) if self.zone(at) == Some(Act::Dismiss) => {
-                if self.view == View::Peek(Peek::Toast) && !self.inbox.is_empty() {
-                    self.inbox.remove(0);
-                    self.load_icons();
+                if self.view == View::Peek(Peek::Toast) {
+                    self.put_away_card();
                 }
                 self.show(View::Pill);
+                return None;
+            }
+            View::Peek(Peek::Toast) if self.zone(at) == Some(Act::Tuck) => {
+                self.read_card();
+                self.show(View::Pill);
+                return None;
+            }
+            // The pill above the card, or what the card has no room for.
+            View::Peek(Peek::Toast) if !matches!(self.zone(at), Some(Act::Toast(_) | Act::Row(_))) => {
+                self.show(View::Open(Page::Inbox));
+                return None;
+            }
+            View::Peek(Peek::File) if self.zone(at).is_none() => {
+                self.show(View::Open(self.page));
                 return None;
             }
             View::Peek(Peek::File) => {
@@ -1595,9 +1630,9 @@ impl Island {
                 return open.map(Ask::Phone);
             }
             View::Peek(Peek::Toast) => {
-                let id = self.inbox.first().map(|t| t.app_id.clone());
+                let id = self.read_card();
                 self.show(View::Pill);
-                return id.map(Ask::OpenApp);
+                return Some(Ask::OpenApp(id));
             }
             View::Open(_) => {}
         }
@@ -1637,7 +1672,18 @@ impl Island {
                 self.show(View::Open(page));
                 None
             }
+            // A press meant for the pile, which was just unfolding under the pointer.
+            Act::Toast(i) if self.unfolding(i) => None,
             Act::Toast(i) => self.inbox.get(i).map(|t| Ask::OpenApp(t.app_id.clone())),
+            Act::Pile(i) => {
+                self.turn_pile(i);
+                None
+            }
+            Act::AwayPile(i) => {
+                self.put_away_pile(i);
+                None
+            }
+            Act::Row(_) => None,
             Act::Away(i) => {
                 self.put_away_toast(i);
                 None
@@ -1645,7 +1691,7 @@ impl Island {
             act @ (Act::Link | Act::Unlink | Act::Paste | Act::Shot | Act::File(_) | Act::CopyFile(_) | Act::DropFile(_)) => {
                 self.press_phone(act).map(Ask::Phone)
             }
-            Act::Dismiss => None,
+            Act::Dismiss | Act::Tuck => None,
             Act::Clear => {
                 self.inbox.clear();
                 self.icons.clear();
@@ -1783,11 +1829,12 @@ impl Island {
             self.rouse(dt);
             self.follow_pointer(dt);
             self.roll(dt);
+            self.drop_card(dt);
         }
         self.dirty = false;
         self.strip = None;
         // What this frame covers and what the last one left.
-        let new = self.p.pixels(self.body().grow((SHADOW as f32 + 4.0).max(self.gap.at + 1.0)));
+        let new = self.p.pixels(self.with_card(self.body()).grow((SHADOW as f32 + 4.0).max(self.gap.at + 1.0)));
         let old = std::mem::replace(&mut self.drawn, new);
         let area = Rect {
             left: new.left.min(old.left),
@@ -1833,19 +1880,18 @@ impl Island {
         let body = self.body();
         // All but invisible: the pointer pushed to the screen's edge still finds the pill.
         self.p.fill(self.between(), 0.0, Color(0.0, 0.0, 0.0, 1.0 / 255.0));
-        // A card shines in its app's colors, else the song's cover does.
-        let glow = match self.view {
-            View::Peek(Peek::Toast | Peek::File) => self.card.glow().map(|g| (g, 0.3 * self.turn)),
-            _ => self.pics.as_ref().and_then(|p| p.glow.as_ref()).map(|g| (g, self.lit())),
-        };
+        // It comes out from behind the pill.
+        let mut card = Vec::new();
+        self.hanging_card(&mut card);
+        let glow = self.pics.as_ref().and_then(|p| p.glow.as_ref()).map(|g| (g, self.lit()));
         let glow = glow.filter(|g| g.1 > 0.0 && self.set.on(K::Tint));
         let hangs = self.edge().filter(|_| !self.set.on(K::Floating));
         self.p.body(body, self.radius(), hangs, self.shadow.at.clamp(0.0, 1.0), glow);
         // At rest the bars are painted by themselves, over what's kept of the cover.
-        let resting = self.view == View::Pill && !self.moving() && self.lively();
+        let resting = self.view == View::Pill && !self.card_shows() && !self.moving() && self.lively();
         self.resting = resting;
         self.p.clip(body.grow(-1.0));
-        if self.turn < 1.0 {
+        if self.turn < 1.0 && !(rests(self.from) && rests(self.view)) {
             self.view_at(self.from, 1.0 - self.turn * 2.6, &mut Vec::new());
             self.view_at(self.view, (self.turn - 0.3) / 0.7, &mut zones);
         } else {
@@ -1858,10 +1904,12 @@ impl Island {
             self.under = self.p.copy(floor);
             self.p.capsules(floor, &bars, white(1.0), &self.under);
         }
+        zones.extend(card);
         self.zones = zones;
         // The list moved under the pointer.
-        if !self.list.still() {
+        if !self.list.still() || self.cards_move() {
             self.hot = self.mouse.and_then(|at| self.zone(at));
+            self.point_at_pile();
         }
         Some(())
     }
@@ -1870,7 +1918,7 @@ impl Island {
     fn lit(&self) -> f32 {
         let of = |v| match v {
             View::Open(Page::Music) | View::Peek(Peek::Song) => 0.46,
-            View::Pill if self.track.is_some() => 0.36 * (1.0 - self.sleep),
+            v if rests(v) && self.track.is_some() => 0.36 * (1.0 - self.sleep),
             _ => 0.0,
         };
         of(self.from) * (1.0 - self.turn) + of(self.view) * self.turn
@@ -1897,8 +1945,7 @@ impl Island {
         self.p.alpha.set(alpha.min(1.0));
         self.p.off.set(off);
         match view {
-            View::Pill => self.pill(w, h),
-            View::Peek(Peek::Toast | Peek::File) => self.peek_card(w, zones),
+            View::Pill | View::Peek(Peek::Toast | Peek::File) => self.pill(w, h),
             View::Peek(Peek::Song) => self.peek_song(w, h),
             View::Peek(Peek::Volume) => self.peek_volume(w, h),
             View::Peek(Peek::Power) => self.peek_power(w, h),
@@ -1993,9 +2040,9 @@ impl Island {
         let side = self.cover_side();
         // At the right edge the lines grow away from it, too.
         let x = if self.edge() == Some(Edge::Right) { w - side - COVER } else { side };
-        let h = h - self.eyes_room().1;
-        let y = if self.set.on(K::Clock) { (THICK - COVER) / 2.0 } else { (h - COVER) / 2.0 };
-        r(x, y, COVER, COVER)
+        let top = self.eyes_room().1;
+        let y = if self.set.on(K::Clock) { (THICK - COVER) / 2.0 } else { (h - top - COVER) / 2.0 };
+        r(x, top + y, COVER, COVER)
     }
 
     /// The line that's sung, coming from below while the one before leaves upwards, and the
@@ -2050,8 +2097,11 @@ impl Island {
             self.pill_line(w, h);
         }
         self.eyes_at(w, h);
-        let (w, h) = (w - self.eyes_room().0, h - self.eyes_room().1);
+        let (w, h, top) = (w - self.eyes_room().0, h - self.eyes_room().1, self.eyes_room().1);
+        let off = self.p.off.get();
+        self.p.off.set((off.0, off.1 + top));
         self.doze(w, h);
+        self.p.off.set(off);
         if !self.set.on(K::Clock) || self.talks() {
             return;
         }
@@ -2059,7 +2109,7 @@ impl Island {
             // Hours over minutes.
             let digits = |part: &str| part.chars().filter(char::is_ascii_digit).collect::<String>();
             let (hours, minutes) = self.time.split_once([':', '.']).unwrap_or((&self.time, ""));
-            let y = start + (h - start) / 2.0 - 18.0;
+            let y = top + start + (h - start) / 2.0 - 18.0;
             self.p.text(&digits(hours), r(0.0, y, w, 18.0), 14.0, Semibold, Center, ink);
             self.p.text(&digits(minutes), r(0.0, y + 16.0, w, 18.0), 14.0, Semibold, Center, white(0.7));
         } else {

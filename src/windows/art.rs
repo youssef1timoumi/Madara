@@ -103,3 +103,21 @@ unsafe fn scale(wic: &IWICImagingFactory, frame: &IWICBitmapSource) -> Result<(C
         Ok((copies, at(&clip, GLOW)?))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+
+    #[test]
+    fn apps_have_icons_in_the_start_menu() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        assert!(of_app("shell:AppsFolder\\nobody.has.this").is_none());
+        let Ok(app) = std::env::var("MADARA_TEST_APP") else { return };
+        let art = of_app(&format!("shell:AppsFolder\\{app}")).expect("an icon");
+        let (side, px) = art.copies.last().unwrap();
+        if let Ok(to) = std::env::var("MADARA_TEST_OUT") {
+            std::fs::write(format!("{to}-{side}.raw"), px).unwrap();
+        }
+    }
+}

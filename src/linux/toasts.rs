@@ -99,7 +99,7 @@ fn toast(app: String, app_id: String, title: String, body: String, picture: Opti
     }
     let (title, body) = if title.is_empty() { (body, title) } else { (title, body) };
     let icon = picture.and_then(|p| crate::art::decode(&p)).map(Arc::new);
-    Some(Toast { app, app_id, title, body, icon, at: Instant::now() })
+    Some(Toast { app, app_id, title, body, icon, at: Instant::now(), new: true })
 }
 
 /// The text without its markup, which only the body can have.

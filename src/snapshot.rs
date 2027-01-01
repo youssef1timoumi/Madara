@@ -37,6 +37,7 @@ pub fn run(dir: &str, only: Option<&str>) -> Result<(), Box<dyn std::error::Erro
         body: body.into(),
         icon,
         at: Instant::now(),
+        new: true,
     };
     let prefs = Painter::new(crate::prefs::CANVAS.0, crate::prefs::CANVAS.1, 1.0)?;
     save(&format!("{dir}/settings.bmp"), &crate::prefs::snapshot(prefs, &Settings::default()));
@@ -233,15 +234,33 @@ pub fn run(dir: &str, only: Option<&str>) -> Result<(), Box<dyn std::error::Erro
             i.deal_toast(1);
             i.show(View::Peek(Peek::Toast));
         }
-        i.hover(Some((CANVAS.0 / 2.0, 20.0)));
+        shot(&mut i, "7a-stack", View::Peek(Peek::Toast));
+        i.hover(Some(if matches!(edge, Edge::Left | Edge::Right) { (CANVAS.0 / 2.0, CANVAS.1 / 2.0) } else { (CANVAS.0 / 2.0, if edge == Edge::Bottom { CANVAS.1 - 100.0 } else { 100.0 }) }));
         std::thread::sleep(std::time::Duration::from_millis(900));
         shot(&mut i, "7b-toast-long", View::Peek(Peek::Toast));
         i.hover(None);
         shot(&mut i, "7c-grouped", View::Open(Page::Inbox));
+        i.show(View::Pill);
         for n in 0..6 {
             i.add_toasts(vec![toast("Discord", "Mina", &format!("Message {n}"), art([0.3, 0.4, 0.9], [0.4, 0.5, 1.0], [1.0; 3]))]);
         }
+        i.show(View::Pill);
+        i.deal_toast(1);
+        i.show(View::Peek(Peek::Toast));
+        std::thread::sleep(std::time::Duration::from_millis(1000));
+        i.settle();
+        i.hover(Some(if matches!(edge, Edge::Left | Edge::Right) { (CANVAS.0 / 2.0, CANVAS.1 / 2.0) } else { (CANVAS.0 / 2.0, if edge == Edge::Bottom { CANVAS.1 - 100.0 } else { 100.0 }) }));
+        shot(&mut i, "7c2-spread", View::Peek(Peek::Toast));
+        i.hover(None);
         shot(&mut i, "7d-many", View::Open(Page::Inbox));
+        i.demo_press(Act::Pile(0));
+        for n in 0..3 {
+            i.dirty = true;
+            i.frame();
+            save(&format!("{dir}/{style}-7d-opens-{n}.bmp"), &i.p);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        shot(&mut i, "7d2-open", View::Open(Page::Inbox));
         i.hover(Some((CANVAS.0 / 2.0, 120.0)));
         i.wheel(-2.0);
         shot(&mut i, "7e-scrolled", View::Open(Page::Inbox));

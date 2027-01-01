@@ -135,18 +135,22 @@ fn toast(n: &UserNotification) -> Result<Toast> {
     let info = n.AppInfo().ok();
     let shown = info.as_ref().and_then(|i| i.DisplayInfo().ok());
     let app = shown.as_ref().and_then(|d| d.DisplayName().ok()).unwrap_or_default().to_string();
+    let app_id = info.and_then(|i| i.AppUserModelId().ok()).unwrap_or_default().to_string();
     let icon = shown
         .and_then(|d| d.GetLogo(Size { Width: 48.0, Height: 48.0 }).ok())
         .and_then(|logo| logo.cast().ok())
         .and_then(|logo| super::art::read(&logo).ok())
         .and_then(|bytes| crate::art::decode(&bytes))
+        // Some apps have none for their notifications, but one in the start menu.
+        .or_else(|| (!app_id.is_empty()).then(|| super::art::of_app(&format!("shell:AppsFolder\\{app_id}")))?)
         .map(Arc::new);
     Ok(Toast {
         title: lines.next().unwrap_or_else(|| app.clone()),
         body: lines.collect::<Vec<_>>().join(" · "),
-        app_id: info.and_then(|i| i.AppUserModelId().ok()).unwrap_or_default().to_string(),
+        app_id,
         app,
         icon,
         at: Instant::now(),
+        new: true,
     })
 }

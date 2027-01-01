@@ -16,6 +16,8 @@ pub struct Toast {
     pub body: String,
     pub icon: Option<Arc<Art>>,
     pub at: Instant,
+    /// Not seen yet on the page.
+    pub new: bool,
 }
 
 /// New ones, until the window takes them.

@@ -64,8 +64,10 @@ doesn't have isn't shown, and *Quick controls* in the settings hides all of it.
 
 ### Notifications
 
-Each comes down as a card in its app's colors, with the whole title and two lines of the text. Press it
-to open the app, or the × to put it away. The last 50 have a page of their own, to scroll through.
+Each drops out of the island as a card in its app's colors. What you haven't seen yet from the same app
+lies under it, and spreads out when you point at it. Press a card to open the app, the × to remove it, or
+the arrow to put it away and keep it in the list.
+The last 50 have a page of their own, in a pile for each app that unfolds when you point at it.
 While words are sung, only the app's icon swings beside them, and opening the island shows what you missed.
 
 On Windows, turn on *Hide Windows' own pop-ups* in the settings to see each notification once, here.

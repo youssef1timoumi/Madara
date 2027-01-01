@@ -164,7 +164,7 @@ struct ShelfView: View {
 
     private func big(_ text: String, _ symbol: String) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Image(systemName: symbol).font(.title2)
+            Image(systemName: symbol).font(.title2).frame(height: 28)
             Text("Send \(text.lowercased())").font(.subheadline.weight(.semibold))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
