@@ -57,7 +57,8 @@ Linux or WSL, [set up xtool](https://xtool.sh) with Swift and Apple's SDK, and t
     xtool dev                            # builds it and installs it on the iPhone that's plugged in
     xtool dev build -c release --ipa     # only builds xtool/Madara.ipa
 
-`sh install/3-install.sh xtool/Madara.ipa` installs that one.
+`sh install/3-install.sh xtool/Madara.ipa` installs that one. Built on Linux, xtool 1.26 leaves the part for the
+share sheet empty: everything else works, and only *Madara* in other apps' share menus does nothing.
 
 ## How it's made
 

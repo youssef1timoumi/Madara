@@ -2,10 +2,12 @@ name: Release
 
 # For a tag like v0.1.0, builds every download and publishes them as a release, with the
 # notes from CHANGELOG.md. If one can't be built, nothing is published.
-# Run by hand, it only builds: the files are at the bottom of the run's page.
+# Run by hand, or for the branch "try-release", it only builds: the files are at the bottom of the
+# run's page.
 on:
   push:
     tags: ["v*"]
+    branches: [try-release]
   workflow_dispatch:
 
 permissions:
