@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.1
+
+- *Clear* on the notifications page is now *Clear all*, and easier to see.
+
+**Windows 10 and 11:** quit Madara, download the new `.exe` and open it. Nothing to install. It isn't signed, so Windows may ask first: *More info*, then *Run anyway*.
+**Linux:** `.deb` for Debian, Ubuntu and Mint; `.rpm` for Fedora and openSUSE; `.pkg.tar.zst` for Arch; `.apk` for Alpine, without *android* in its name; `.tar.gz` for the rest.
+**Android 10 and newer:** open the file that ends in `android.apk` on the phone, and allow your browser to install it.
+**iPhone, iOS 17 and newer:** unpack the file that ends in `iphone.zip` on your computer and run its three scripts, which sign the app with your own Apple Account and install it. With a free account that's again every 7 days. [Step by step](https://github.com/youssef1timoumi/Madara/blob/main/ios/README.md)
+
 ## 0.4.0
 
 - Share files with your phone, both ways (on Windows): there's an app for Android and one for iPhone. Press *Show code* on the new *Phone* page and scan it. Then drag files onto the island, paste them or take a screenshot there, and they're on the phone. From the phone, send photos, files or your latest screenshot, or pick *Madara* in any app's share menu. Files go straight over your Wi-Fi, encrypted.

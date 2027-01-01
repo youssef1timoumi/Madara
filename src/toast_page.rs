@@ -648,10 +648,10 @@ impl Island {
         if all > high + 1.0 {
             self.rail(w, TOP, high, all);
         }
-        let clear = r(EDGE + 98.0, 12.0, 50.0, 22.0);
+        let clear = r(EDGE + 89.0, 12.0, 60.0, 22.0);
         let hot = self.hot == Some(Act::Clear);
-        self.p.fill(clear, 11.0, white(if hot { 0.2 } else { 0.1 }));
-        self.p.text("Clear", clear, 11.5, Semibold, Center, white(if hot { 1.0 } else { 0.75 }));
+        self.p.fill(clear, 11.0, white(if hot { 0.32 } else { 0.18 }));
+        self.p.text("Clear all", clear, 11.5, Semibold, Center, white(if hot { 1.0 } else { 0.95 }));
         zones.push((clear, Act::Clear));
     }
 
@@ -839,6 +839,19 @@ mod tests {
             assert_eq!((i.view, i.inbox.len()), (View::Pill, left));
             assert!(i.inbox.iter().all(|t| t.new == (t.app == "Mail")));
         }
+    }
+
+    #[test]
+    fn one_button_clears_the_page() {
+        let mut i = island();
+        i.show(View::Open(Page::Inbox));
+        drawn(&mut i);
+        assert!(i.release(middle(&i, Act::Clear)).is_none());
+        drawn(&mut i);
+        assert!(i.inbox.is_empty());
+        assert_eq!(i.view, View::Open(Page::Inbox));
+        // With nothing to clear it isn't there.
+        assert!(!i.zones.iter().any(|z| z.1 == Act::Clear));
     }
 
     #[test]
