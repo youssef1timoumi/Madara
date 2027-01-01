@@ -174,16 +174,19 @@ Or only the app, with Rust and the development packages of cairo, pango, dbus an
 
     cargo build --release
 
-**Windows**, with Rust: `cargo build --release`. Or without it, with Docker running, in PowerShell:
+**Windows**, with Rust and Microsoft's C++ build tools: `cargo build --release`. The downloads are made this
+way. Or without them, with Docker running, in PowerShell:
 
     .\build.ps1             # dist\madara.exe (quit the app first)
     .\build.ps1 -Test       # clippy and tests too
     .\build.ps1 -Snapshot   # every view drawn into .\snapshots, to check the design
 
 That uses an image called `ytm-build`, which needs Rust with the `x86_64-pc-windows-gnu` target and MinGW.
+With Debian 12's MinGW and the Rust of January 2027, the `.exe` crashes as it starts.
 
 **A release:** set the version in `Cargo.toml`, describe it in `CHANGELOG.md`, and push a tag like
-`v0.1.0`. GitHub builds every download and publishes the release. The Android app needs its
+`v0.1.0`. GitHub builds every download and publishes the release. Pushed to the branch `try-release`, it does
+all but publish. The Android app needs its
 signature first: [how](android/README.md#a-release).
 
 ## Where things are

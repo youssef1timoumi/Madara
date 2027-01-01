@@ -38,17 +38,29 @@ jobs:
           path: dist/release/*
           if-no-files-found: error
 
-  windows:
+  # Microsoft's tools: what MinGW links with a new Rust crashes as it starts.
+  windows-exe:
     needs: version
-    # Debian 12's MinGW: what Ubuntu 24.04's makes crashes as it starts.
-    runs-on: ubuntu-24.04
-    container: rust:1-bookworm
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: apt-get update && apt-get install -y gcc-mingw-w64-x86-64 zip
-      - run: rustup target add x86_64-pc-windows-gnu
-      - run: cargo build --locked --release --target x86_64-pc-windows-gnu
-      - run: sh packaging/windows.sh target/x86_64-pc-windows-gnu/release/madara.exe
+      - run: cargo build --locked --release --target x86_64-pc-windows-msvc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          path: target/x86_64-pc-windows-msvc/release/madara.exe
+          if-no-files-found: error
+
+  windows:
+    needs: windows-exe
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exe
+          path: target/exe
+      - run: sh packaging/windows.sh target/exe/madara.exe
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -57,7 +69,10 @@ jobs:
 
   windows-opens:
     needs: windows
-    runs-on: windows-latest
+    strategy:
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -69,7 +84,7 @@ jobs:
           if ($p.WaitForExit(15000)) {
             $log = (Get-Content "$env:APPDATA\Madara\log.txt" -ErrorAction SilentlyContinue | Select-Object -Last 20) -join "%0A"
             "::error::It closed, with code 0x{0:X8}%0A{1}" -f $p.ExitCode, $log
-            if ($p.ExitCode -ne 0) { exit 1 }
+            exit 1
           } else {
             "It's running"
             Stop-Process $p.Id
@@ -108,7 +123,6 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.ref_type == 'tag'
     needs: [linux, windows-opens, android, iphone]
     runs-on: ubuntu-24.04
     permissions:
@@ -119,13 +133,18 @@ jobs:
         with:
           path: files
           merge-multiple: true
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Everything has to be there
         run: |
           # Two for Windows, six for each kind of processor on Linux, and one for each kind of phone.
+          rm files/madara.exe
           ls -l files
           test "$(ls files | wc -l)" = 16
           (cd files && sha256sum -- * > SHA256SUMS)
-          awk -v v="${GITHUB_REF_NAME#v}" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Madara $GITHUB_REF_NAME" --notes-file notes.md files/*
+          awk -v v="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
+          test -s notes.md
+          cat notes.md
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "Madara $GITHUB_REF_NAME" --notes-file notes.md files/*
