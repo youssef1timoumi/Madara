@@ -12,7 +12,7 @@ app=com.youssef1timoumi.madara
 tmp=$(mktemp -d)
 export MADARA_CODE="$tmp/code" MADARA_STOP="$tmp/stop" MADARA_SHELF="$tmp/shelf" MADARA_GOT="$tmp/got"
 mkdir "$MADARA_SHELF"
-cp "$here/docs/iphone.png" "$MADARA_SHELF/Island.png"
+cp "$here/docs/phone.png" "$MADARA_SHELF/Island.png"
 printf 'From the computer.\n' > "$MADARA_SHELF/Notes.txt"
 (cd "$here" && cargo test --locked serves_an_emulator -- --ignored > "$out/computer.txt" 2>&1) &
 trap 'touch "$MADARA_STOP"; adb logcat -d > "$out/logcat.txt" 2>&1 || true' EXIT

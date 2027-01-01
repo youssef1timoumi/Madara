@@ -3,9 +3,37 @@
 Shares screenshots, photos and files with [Madara](../README.md) on your Windows computer, both ways.
 It needs iOS 17 or newer.
 
+## Install
+
+It isn't in the App Store. Apple also runs apps that you sign yourself, with your own Apple Account, and a
+free one will do. Get `madara-…-iphone.zip` from the [latest release](../../../releases/latest), unpack it, and
+run its three scripts one after the other. They check as they go, and say what to do if something's missing.
+
+| | On Windows, open | On Linux or a Mac, in a terminal | It |
+| --- | --- | --- | --- |
+| 1 | `1-set-up.cmd` | `sh 1-set-up.sh` | gets [xtool](https://xtool.sh), the free program that signs apps, and what it needs |
+| 2 | `2-sign-in.cmd` | `sh 2-sign-in.sh` | signs in to Apple, and looks whether your account can sign apps |
+| 3 | `3-install.cmd` | `sh 3-install.sh` | puts Madara on the iPhone that's plugged in |
+
+**Windows needs two things first**, and the scripts tell you if they aren't there: WSL, which is Linux inside
+Windows (`wsl --install -d Ubuntu` in a terminal as administrator, then restart), and *Apple Devices* from the
+Microsoft Store, for the cable.
+
+**On the iPhone, the first time:** if it says *Untrusted Developer*, go to Settings › General › VPN & Device
+Management, tap your account, and *Trust*. If it asks for Developer Mode, turn it on in Settings › Privacy &
+Security; the iPhone restarts.
+
+**Every 7 days** a free account's apps stop opening. Plug the iPhone in and run the third script again: the
+link stays. Apple allows three such apps on an iPhone at once. With a paid developer account it's a year.
+
+**Your password** goes from xtool to Apple, and the scripts never see it. xtool also asks a public server,
+`ani.sidestore.io`, for what makes your computer look like one of Apple's; that gets neither your account nor
+your password. It's often busy. The scripts ask it again, and if they give up, try some minutes later. You can
+use another Apple Account than the one on your iPhone.
+
 ## Use
 
-1. On the computer, open Madara's *iPhone* page and press *Show code*. Windows asks once whether Madara
+1. On the computer, open Madara's *Phone* page and press *Show code*. Windows asks once whether Madara
    may use the network: allow it on private networks.
 2. Scan the code with the iPhone's Camera, or with *Scan the code* in the app. The iPhone asks whether the
    app may find devices on your network: allow it.
@@ -20,21 +48,16 @@ and scan the code again. It then has the computer's Tailscale address too.
 
 iOS lets the app listen only while it's open, so there's no notification when the computer shares something.
 
-## Build and install
+## Build it yourself
 
-It isn't in the App Store. With Linux, or WSL on Windows, and [xtool](https://xtool.sh) set up:
+On a Mac with Xcode, `sh ios/build.sh` makes `ios/xtool/Madara.ipa`, as GitHub does for the releases. With
+Linux or WSL, [set up xtool](https://xtool.sh) with Swift and Apple's SDK, and then:
 
     cd ios
     xtool dev                            # builds it and installs it on the iPhone that's plugged in
     xtool dev build -c release --ipa     # only builds xtool/Madara.ipa
 
-With a free Apple account it works for 7 days, and then it's installed again the same way: the link stays.
-Apple allows three such apps on an iPhone at once.
-
-From WSL with mirrored networking, the iPhone is reached through Apple's driver on Windows (it comes with
-*Apple Devices* or iTunes, which has to run):
-
-    USBMUXD_SOCKET_ADDRESS=127.0.0.1:27015 xtool install --usb Madara.ipa
+`sh install/3-install.sh xtool/Madara.ipa` installs that one.
 
 ## How it's made
 
@@ -43,6 +66,7 @@ From WSL with mirrored networking, the iPhone is reached through Apple's driver 
 | `LinkCore/` | the link: the code, the encryption, sending and fetching. It builds and tests on Linux |
 | `Sources/Madara/` | the app |
 | `Sources/MadaraShare/` | what's in the share sheet |
+| `install/` | the three scripts |
 
 Every request and answer is sealed with ChaCha20-Poly1305 and the key from the code. An answer belongs to
 one request, and a request is done once, however often it's sent. The computer's side is `src/link.rs`.

@@ -1,0 +1,60 @@
+name: iPhone
+
+# Builds the iPhone app without a signature: whoever installs it signs it with their own Apple account.
+# The branch "ios-build" gets what came out of it.
+on:
+  push:
+    branches: [main, android]
+    paths: ["ios/**", ".github/workflows/iphone.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  app:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir out
+      - name: Test
+        run: |
+          set -o pipefail
+          cd ios/LinkCore && swift test 2>&1 | tee ../../out/test.txt | tail -30
+      - name: Build
+        run: |
+          set -o pipefail
+          sh ios/build.sh 2>&1 | tee out/build.txt | tail -60
+          cp ios/xtool/Madara.ipa out/
+      - name: Keep what came out
+        if: always()
+        run: |
+          echo "${{ job.status }} $GITHUB_SHA" > out/result.txt
+          cd out && git init -q -b ios-build && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Built from $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" ios-build
+
+  # The first script on systems that have nothing yet.
+  scripts:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: ubuntu-24.04, image: "ubuntu:24.04" }
+          - { on: ubuntu-24.04, image: "debian:12" }
+          - { on: ubuntu-24.04, image: "fedora:latest" }
+          - { on: ubuntu-24.04, image: "archlinux:latest" }
+          - { on: ubuntu-24.04-arm, image: "ubuntu:24.04" }
+          - { on: macos-15, image: "" }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - if: matrix.image != ''
+        run: |
+          shellcheck -x -P ios/install ios/install/*.sh ios/build.sh android/try.sh packaging/android.sh packaging/iphone.sh
+          docker run --rm -v "$PWD:/m" -w /m "${{ matrix.image }}" sh ios/install/1-set-up.sh
+      - if: matrix.image == ''
+        run: |
+          sh ios/install/1-set-up.sh
+          sh ios/install/3-install.sh LICENSE && exit 1 || true

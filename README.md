@@ -38,21 +38,29 @@ Now and then it does something by itself: says a word, follows your pointer, win
 yawns, or gets dizzy after you carried it to another edge. *Eyes play* in the settings makes that
 more or less often, or never, and *Show next* shows them one by one.
 
-### Your iPhone (Windows only so far)
+### Your phone
 
-Put a file or a screenshot on the island and it's on your iPhone. Send one from the iPhone, and the
-island shows it coming. Link them once: press *Show code* on the iPhone page and scan it.
+Put a file or a screenshot on the island and it's on your Android phone or iPhone. Send one from the
+phone, and the island shows it coming. Link them once: press *Show code* on the Phone page and scan it with
+the app. So far the computer has to be one with Windows.
 
-- **To the iPhone:** drag files onto the island, or press *Paste* or *Screenshot* on the page.
-- **To the computer:** in the iPhone app your latest screenshot is one tap away, and *Madara* is in the
-  share sheet of every other app. Files land in `Downloads\Madara`.
+- **To the phone:** drag files onto the island, or press *Paste* or *Screenshot* on the page.
+- **To the computer:** in the app your latest screenshot is one tap away, and *Madara* is in the
+  share menu of every other app. Files land in `Downloads\Madara`.
 - **Nobody in between:** they go straight from one to the other over your Wi-Fi, sealed with a key that's
   only in the code. On different networks it works with [Tailscale](https://tailscale.com) on both.
 
-Nothing listens on your network until you press *Show code*. Then Windows asks once whether Madara may:
-allow it on private networks. The iPhone app isn't in the App Store: [how to install it](ios/README.md).
+**The app for Android** (10 or newer) is the file that ends in `android.apk` in the [latest release](../../releases/latest): open it on
+the phone, and allow your browser to install it. [More about it](android/README.md).
 
-<img src="docs/iphone.png" width="840" alt="The iPhone page with its code, and with files shared both ways.">
+**The app for iPhone** (iOS 17 or newer) isn't in the App Store, so you sign it with your own Apple Account,
+a free one will do. The file that ends in `iphone.zip` in the [latest release](../../releases/latest) has three scripts that do
+it: one sets up what's needed, one signs in, and one installs it. [Step by step](ios/README.md).
+
+Nothing listens on your network until you press *Show code*. Then Windows asks once whether Madara may:
+allow it on private networks.
+
+<img src="docs/phone.png" width="840" alt="The Phone page with its code, and with files shared both ways.">
 
 ### Quick controls
 
@@ -151,7 +159,7 @@ NixOS doesn't run programs built for other distributions: build it from source t
 
 While the lyrics button is on, a song's title, artist and length go to [LRCLIB](https://lrclib.net) and
 [Unison](https://unison.betterlyrics.org), to find its lyrics. It's off until you press it. On Linux, a
-cover that a player only gives a link to is fetched from that link. Files you share with your iPhone go
+cover that a player only gives a link to is fetched from that link. Files you share with your phone go
 to it directly, encrypted, and nowhere else. That's all. Notifications are kept in
 memory only, and your settings and marked days stay in files on your computer.
 
@@ -175,7 +183,8 @@ Or only the app, with Rust and the development packages of cairo, pango, dbus an
 That uses an image called `ytm-build`, which needs Rust with the `x86_64-pc-windows-gnu` target and MinGW.
 
 **A release:** set the version in `Cargo.toml`, describe it in `CHANGELOG.md`, and push a tag like
-`v0.1.0`. GitHub builds every download and publishes the release.
+`v0.1.0`. GitHub builds every download and publishes the release. The Android app needs its
+signature first: [how](android/README.md#a-release).
 
 ## Where things are
 
@@ -188,8 +197,9 @@ That uses an image called `ytm-build`, which needs Rust with the `x86_64-pc-wind
 | `src/face.rs` | the face that sleeps and says hi |
 | `src/tricks.rs` | what the face does by itself |
 | `src/toast_page.rs` | the card for a notification, and lists that scroll |
-| `src/link.rs`, `src/phone_page.rs` | the link with the iPhone, and its page |
-| `ios/` | the iPhone app |
+| `src/link.rs`, `src/phone_page.rs` | the link with the phone, and its page |
+| `android/` | the Android app |
+| `ios/` | the iPhone app, and the scripts that install it |
 | `src/settings.rs` | what's set, and its file |
 | `src/lyrics.rs` | finds a song's lyrics |
 | `src/marks.rs` | marked days, and the field to type in |

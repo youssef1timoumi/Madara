@@ -73,9 +73,41 @@ jobs:
             Stop-Process $p.Id
           }
 
+  android:
+    needs: version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+      - run: sh packaging/android.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/release/*
+          if-no-files-found: error
+
+  iphone:
+    needs: version
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh ios/build.sh
+      - run: sh packaging/iphone.sh ios/xtool/Madara.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iphone
+          path: dist/release/*
+          if-no-files-found: error
+
   release:
     if: github.ref_type == 'tag'
-    needs: [linux, windows-opens]
+    needs: [linux, windows-opens, android, iphone]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -89,9 +121,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Two for Windows, and six for each kind of processor on Linux.
+          # Two for Windows, six for each kind of processor on Linux, and one for each kind of phone.
           ls -l files
-          test "$(ls files | wc -l)" = 14
+          test "$(ls files | wc -l)" = 16
           (cd files && sha256sum -- * > SHA256SUMS)
           awk -v v="${GITHUB_REF_NAME#v}" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Madara $GITHUB_REF_NAME" --notes-file notes.md files/*
