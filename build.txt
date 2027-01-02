@@ -1,0 +1,23 @@
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmp.L2FPupqjtL/xtool.zip: OK
+xtool 1.26.0
+Planning...
+[LSP] Created .sourcekit-lsp/config.json for enhanced IDE support. You may
+      need to restart your editor for the change to take effect.
+      You can disable this with `skipLSP: true` in xtool.yml.
+Building for production...
+[0/10] Write sources
+[3/10] Write swift-version--79AA4F9932D1E87A.txt
+[5/11] Compiling LinkCore Computer.swift
+[6/13] Compiling MadaraShare ShareController.swift
+[6/13] Compiling MadaraShare-Extension stub.c
+[7/13] Write Objects.LinkFileList
+[8/13] Linking MadaraShare-Extension
+[10/13] Compiling Madara App.swift
+[10/13] Compiling Madara-App stub.c
+[11/13] Write Objects.LinkFileList
+[12/13] Linking Madara-App
+Build complete! (18.23s)
+Applying entitlements...
+Packaging...
+Wrote to /Users/runner/work/Madara/Madara/ios/xtool/Madara.ipa
+-rw-r--r--  1 runner  staff  1772464 Jan  2 10:34 xtool/Madara.ipa

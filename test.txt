@@ -1,0 +1,42 @@
+Building for debugging...
+[0/7] /Users/runner/work/Madara/Madara/ios/LinkCore/.build/arm64-apple-macosx/debug/LinkCorePackageTests.derived/runner.swift
+[1/7] Write sources
+[4/7] Write swift-version--79AA4F9932D1E87A.txt
+[6/11] Emitting module LinkCore
+[7/11] Compiling LinkCore Sealed.swift
+[8/11] Compiling LinkCore Computer.swift
+[9/11] Compiling LinkCore Pairing.swift
+[10/12] Compiling LinkCore Store.swift
+[11/14] Compiling LinkCoreTests LinkCoreTests.swift
+[12/14] Emitting module LinkCoreTests
+[13/16] Emitting module LinkCorePackageTests
+[14/16] Compiling LinkCorePackageTests runner.swift
+[14/16] Write Objects.LinkFileList
+[15/16] Linking LinkCorePackageTests
+Build complete! (21.02s)
+Test Suite 'All tests' started at 2027-01-02 10:33:47.025.
+Test Suite 'LinkCorePackageTests.xctest' started at 2027-01-02 10:33:47.028.
+Test Suite 'LinkCoreTests' started at 2027-01-02 10:33:47.028.
+Test Case '-[LinkCoreTests.LinkCoreTests testFindsTheGroup]' started.
+Test Case '-[LinkCoreTests.LinkCoreTests testFindsTheGroup]' passed (0.005 seconds).
+Test Case '-[LinkCoreTests.LinkCoreTests testLive]' started.
+/Users/runner/work/Madara/Madara/ios/LinkCore/Tests/LinkCoreTests/LinkCoreTests.swift:46: -[LinkCoreTests.LinkCoreTests testLive] : Test skipped - no MADARA_CODE
+Test Case '-[LinkCoreTests.LinkCoreTests testLive]' skipped (0.002 seconds).
+Test Case '-[LinkCoreTests.LinkCoreTests testOnlyNearHosts]' started.
+Test Case '-[LinkCoreTests.LinkCoreTests testOnlyNearHosts]' passed (0.000 seconds).
+Test Case '-[LinkCoreTests.LinkCoreTests testReadsTheCode]' started.
+Test Case '-[LinkCoreTests.LinkCoreTests testReadsTheCode]' passed (0.000 seconds).
+Test Case '-[LinkCoreTests.LinkCoreTests testRefusesOtherCodes]' started.
+Test Case '-[LinkCoreTests.LinkCoreTests testRefusesOtherCodes]' passed (0.000 seconds).
+Test Case '-[LinkCoreTests.LinkCoreTests testSealedAsTheComputerDoes]' started.
+Test Case '-[LinkCoreTests.LinkCoreTests testSealedAsTheComputerDoes]' passed (0.001 seconds).
+Test Suite 'LinkCoreTests' passed at 2027-01-02 10:33:47.036.
+	 Executed 6 tests, with 1 test skipped and 0 failures (0 unexpected) in 0.008 (0.008) seconds
+Test Suite 'LinkCorePackageTests.xctest' passed at 2027-01-02 10:33:47.036.
+	 Executed 6 tests, with 1 test skipped and 0 failures (0 unexpected) in 0.008 (0.009) seconds
+Test Suite 'All tests' passed at 2027-01-02 10:33:47.036.
+	 Executed 6 tests, with 1 test skipped and 0 failures (0 unexpected) in 0.008 (0.011) seconds
+◇ Test run started.
+↳ Testing Library Version: 124.4
+↳ Target Platform: arm64e-apple-macos14.0
+✔ Test run with 0 tests passed after 0.001 seconds.
