@@ -1,6 +1,7 @@
 import CoreTransferable
 import LinkCore
 import Photos
+import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -11,7 +12,7 @@ enum Files {
 
     /// Where a file from the computer goes: each in a folder of its own, for its name.
     static func inbox(_ item: Shared) -> URL {
-        let name = item.name.replacingOccurrences(of: "/", with: "_")
+        let name = item.isText ? "Text.txt" : item.name.replacingOccurrences(of: "/", with: "_")
         return inbox.appendingPathComponent(item.id.filter(\.isHexDigit)).appendingPathComponent(name.hasPrefix(".") ? "_" + name : name)
     }
 
@@ -25,6 +26,13 @@ enum Files {
     static func copy(_ url: URL) throws -> URL {
         let to = try outgoing(url.lastPathComponent)
         try FileManager.default.copyItem(at: url, to: to)
+        return to
+    }
+
+    /// A text on its way out.
+    static func text(_ text: String) throws -> URL {
+        let to = try outgoing("Text.txt")
+        try Data(text.utf8).write(to: to)
         return to
     }
 
@@ -58,12 +66,76 @@ enum Files {
     }
 }
 
-/// Something picked in Photos, as a file with its name.
+/// Something picked in Photos, as a file with its name. A Live Photo is a folder with a picture and a
+/// video, which can't be copied, so it's asked for as the picture it also is.
 struct Picked: Transferable {
     let url: URL
 
     static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .item) { Picked(url: try Files.copy($0.file)) }
+        FileRepresentation(importedContentType: .image) { Picked(url: try Files.copy($0.file)) }
+        FileRepresentation(importedContentType: .movie) { Picked(url: try Files.copy($0.file)) }
+    }
+
+    static func file(_ item: PhotosPickerItem) async throws -> URL {
+        var trouble: Error?
+        do {
+            if let file = try await item.loadTransferable(type: Picked.self) { return file.url }
+        } catch { trouble = error }
+        // What isn't given as a file still comes as what's in it.
+        guard let type = item.supportedContentTypes.first(where: { $0.conforms(to: .image) || $0.conforms(to: .movie) }),
+              let data = try await item.loadTransferable(type: Data.self) else { throw trouble ?? CocoaError(.fileReadUnknown) }
+        let to = try Files.outgoing("Photo." + (type.preferredFilenameExtension ?? "jpg"))
+        try data.write(to: to)
+        return to
+    }
+}
+
+/// What was copied on this phone.
+enum Copied {
+    case text(String)
+    case file(URL)
+
+    /// It can be many things at once: a picture from a website has its address too.
+    static func read(_ thing: NSItemProvider) async throws -> Copied {
+        let kinds = thing.registeredTypeIdentifiers.compactMap { UTType($0) }
+        func first(_ of: UTType) -> UTType? { kinds.first { $0.conforms(to: of) } }
+        if let kind = kinds.first(where: { $0 == .png || $0 == .jpeg }) ?? first(.image) ?? first(.movie) { return .file(try await file(thing, kind)) }
+        // A copied file says what it is. Its address is of no use elsewhere.
+        if first(.fileURL) == nil {
+            if thing.canLoadObject(ofClass: URL.self), let url = try? await object(thing, URL.self) { return .text(url.absoluteString) }
+            if thing.canLoadObject(ofClass: String.self), let text = try? await object(thing, String.self) { return .text(text) }
+        }
+        guard let kind = kinds.first(where: { $0.conforms(to: .data) && !$0.conforms(to: .url) }) else { throw Nothing() }
+        return .file(try await file(thing, kind))
+    }
+
+    struct Nothing: LocalizedError {
+        var errorDescription: String? { "There's nothing in what you copied that Madara can send." }
+    }
+
+    private static func object<T: _ObjectiveCBridgeable>(_ thing: NSItemProvider, _ type: T.Type) async throws -> T where T._ObjectiveCType: NSItemProviderReading {
+        try await withCheckedThrowingContinuation { done in
+            _ = thing.loadObject(ofClass: type) { value, error in
+                done.resume(with: value.map { .success($0) } ?? .failure(error ?? CocoaError(.fileReadUnknown)))
+            }
+        }
+    }
+
+    private static func file(_ thing: NSItemProvider, _ kind: UTType) async throws -> URL {
+        let given = thing.suggestedName
+        return try await withCheckedThrowingContinuation { done in
+            thing.loadFileRepresentation(forTypeIdentifier: kind.identifier) { url, error in
+                guard let url else { return done.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
+                done.resume(with: Result {
+                    // What has no name gets a long number for one.
+                    let end = url.pathExtension.isEmpty ? kind.preferredFilenameExtension ?? "" : url.pathExtension
+                    let name = given.map { ($0 as NSString).pathExtension.isEmpty && !end.isEmpty ? $0 + "." + end : $0 }
+                    let to = try Files.outgoing(name ?? (kind.conforms(to: .image) ? "Picture" : "Copied") + (end.isEmpty ? "" : "." + end))
+                    try FileManager.default.copyItem(at: url, to: to)
+                    return to
+                })
+            }
+        }
     }
 }
 

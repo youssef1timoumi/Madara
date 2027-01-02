@@ -121,11 +121,12 @@ public final class ShareActivity extends Activity implements Model.Watcher {
             part += s.done ? 1 : s.part;
         }
         int n = going.size();
-        String files = n == 1 ? "1 file" : n + " files";
+        boolean text = n == 1 && going.get(0).text;
+        String files = text ? "Text" : n == 1 ? "1 file" : n + " files";
         if (n == 0) {
             say("Nothing to send", "That app gave no file to Madara.", "Close");
         } else if (left > 0) {
-            say("To " + model.pairing.name, "Sending " + files + "…", "Stop");
+            say("To " + model.pairing.name, "Sending " + (text ? "text" : files) + "…", "Stop");
             ring.setVisibility(android.view.View.VISIBLE);
             ring.part(part / n);
             button.setOnClickListener(v -> {

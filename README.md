@@ -50,7 +50,7 @@ the app. So far the computer has to be one with Windows.
 - **To the computer:** in the app your latest screenshot is one tap away, and *Madara* is in the
   share menu of every other app. Files land in `Downloads\Madara`.
 - **What you copied:** links, text and pictures go both ways. Paste them on one side, and one press copies them
-  on the other. *(Comes with the version after 0.4.1.)*
+  on the other.
 - **Nobody in between:** they go straight from one to the other over your Wi-Fi, sealed with a key that's
   only in the code. On different networks it works with [Tailscale](https://tailscale.com) on both.
 

@@ -170,6 +170,10 @@ final class Files {
         return type(name).startsWith("image/");
     }
 
+    static String read(File file) throws IOException {
+        return new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+    }
+
     /** Puts a file in Downloads, in a folder of Madara's. */
     static Uri save(Context c, File file, String name) throws IOException {
         ContentResolver all = c.getContentResolver();

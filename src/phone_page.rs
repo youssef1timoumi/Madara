@@ -1,7 +1,7 @@
 //! The page for the phone: a QR code to link it, and then the shelf of files that both see.
 
 use super::*;
-use crate::link::{self, Item, Now};
+use crate::link::{self, Item, Kind, Now};
 
 const ROW: f32 = 46.0;
 const TOP: f32 = 40.0;
@@ -16,6 +16,8 @@ pub enum Do {
     Screenshot,
     Open(String),
     Copy(String),
+    /// Opens a link.
+    Visit(String),
     Away(String),
 }
 
@@ -96,7 +98,11 @@ impl Island {
     pub fn deal_file(&mut self, item: &Item, count: usize) {
         let from = self.phone.now.phone.clone().unwrap_or_else(|| "Phone".into());
         let kind = if link::harmless(&item.path) { "Press to open it" } else { "Press to show it in its folder" };
-        let text = format!("{} · {kind}", link::size_text(item.size));
+        let text = match item.kind {
+            Kind::File => format!("{} · {kind}", link::size_text(item.size)),
+            Kind::Link => "Link · Press to copy it".into(),
+            Kind::Text => "Text · Press to copy it".into(),
+        };
         self.phone.card = Some(item.id.clone());
         self.deal(Peek::File, count, from, item.name.clone(), &text, item.art.clone());
     }
@@ -145,6 +151,8 @@ impl Island {
             Act::Paste => Some(Do::Paste),
             Act::Shot => Some(Do::Screenshot),
             Act::File(i) => id(i).map(Do::Open),
+            // Pressing a text copies it already, so a link has a button to open it there.
+            Act::CopyFile(i) if self.phone.now.items.get(i).is_some_and(|i| i.kind == Kind::Link) => id(i).map(Do::Visit),
             Act::CopyFile(i) => id(i).map(Do::Copy),
             Act::DropFile(i) => id(i).map(Do::Away),
             _ => None,
@@ -159,7 +167,7 @@ impl Island {
         } else {
             self.p.icon('\u{E8EA}', r(0.0, 42.0, w, 28.0), 23.0, white(0.55));
             self.p.text("Connect your phone", r(EDGE, 74.0, w - 2.0 * EDGE, 20.0), 14.0, Semibold, Center, white(0.95));
-            let text = "Photos, screenshots and files, both ways";
+            let text = "Photos, files and what you copied, both ways";
             self.p.text(text, r(EDGE, 94.0, w - 2.0 * EDGE, 18.0), 12.0, Regular, Center, white(0.55));
             self.button(r(w / 2.0 - 56.0, 120.0, 112.0, 30.0), Act::Link, None, "Show code", true, zones);
         }
@@ -243,7 +251,7 @@ impl Island {
             self.p.outline(a.grow(-0.7), 15.3, 1.4, if p.over { BLUE } else { white(0.16) });
             let (cy, ink) = (a.mid().1, if p.over { 1.0 } else { 0.85 });
             self.p.icon('\u{E898}', r(a.x, cy - 28.0, a.w, 22.0), 17.0, white(ink * 0.8));
-            let text = if p.over { "Let go to share" } else { "Drop files here" };
+            let text = if p.over { "Let go to share" } else { "Drop files, text or links" };
             self.p.text(text, r(a.x, cy - 6.0, a.w, 18.0), 13.0, Semibold, Center, white(ink));
             self.p.text("They show up on your phone", r(a.x, cy + 11.0, a.w, 16.0), 11.5, Regular, Center, white(0.5));
         }
@@ -290,27 +298,41 @@ impl Island {
             Some(b) => self.p.image(b, icon, 9.0),
             None => {
                 self.p.fill(icon, 9.0, white(0.12));
-                self.p.icon('\u{E7C3}', icon, 15.0, white(0.75));
+                let sign = match item.kind {
+                    Kind::File => '\u{E7C3}',
+                    Kind::Text => '\u{E8D2}',
+                    Kind::Link => '\u{E71B}',
+                };
+                self.p.icon(sign, icon, 15.0, white(0.75));
             }
         }
         let x = icon.x + 45.0;
-        let right = a.x + a.w - if hot { 60.0 } else { 10.0 };
+        let second = item.kind != Kind::Text;
+        let right = a.x + a.w - if !hot { 10.0 } else if second { 60.0 } else { 33.0 };
         self.p.text(&item.name, r(x, cy - 18.0, right - x, 19.0), 13.0, Semibold, Left, white(0.96));
         let about = match (item.from_phone, item.there) {
             (true, _) => "from your phone",
             (_, true) => "on your phone too",
             _ => "ready for your phone",
         };
-        let text = format!("{} · {about}", link::size_text(item.size));
+        let text = match item.kind {
+            _ if hot && item.kind != Kind::File => "Press to copy it".into(),
+            Kind::File => format!("{} · {about}", link::size_text(item.size)),
+            Kind::Text => format!("Text · {about}"),
+            Kind::Link => format!("Link · {about}"),
+        };
         self.p.text(&text, r(x, cy, right - x, 17.0), 11.5, Regular, Left, white(0.55));
         if hot {
             let x = r(a.x + a.w - 31.0, cy - 11.0, 22.0, 22.0);
             self.cross(x, self.hot == Some(Act::DropFile(i)));
             zones.push((x, Act::DropFile(i)));
+            if !second {
+                return;
+            }
             let copy = r(x.x - 27.0, cy - 11.0, 22.0, 22.0);
             let on = self.hot == Some(Act::CopyFile(i));
             self.p.fill(copy.grow(-1.0), 10.0, white(if on { 0.24 } else { 0.11 }));
-            self.p.icon('\u{E8C8}', copy, 11.0, white(if on { 1.0 } else { 0.75 }));
+            self.p.icon(if item.kind == Kind::Link { '\u{E8A7}' } else { '\u{E8C8}' }, copy, 11.0, white(if on { 1.0 } else { 0.75 }));
             zones.push((copy, Act::CopyFile(i)));
         }
     }

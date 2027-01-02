@@ -37,10 +37,15 @@ clear_way() {
     [ -z "$at" ] || adb shell input tap $at
 }
 see() {
-    for _ in $(seq 30); do
+    for try in $(seq 30); do
         at=$(find "$1")
         [ -n "$at" ] && return
         clear_way
+        # On a small screen it may be further down, or up.
+        case $((try % 6)) in
+            3) adb shell input swipe 500 1300 500 600 700 ;;
+            0) adb shell input swipe 500 600 500 1500 700 ;;
+        esac
         sleep 1
     done
     fail "\"$1\" isn't on the screen"
@@ -111,12 +116,22 @@ see "Share Notes.txt"
 adb exec-out cat /sdcard/Download/Madara/Notes.txt | cmp - "$MADARA_SHELF/Notes.txt" || fail "the file isn't the same on the phone"
 shot 6-saved
 
+# What was copied on the computer: here it's copied again, and sent back.
+tap "https://example.com/copied"
+sleep 1
+tap "Send what you copied"
+texts() { grep -lx "$1" "$MADARA_GOT"/texts/*.txt 2> /dev/null | wc -l; }
+for _ in $(seq 20); do [ "$(texts "https://example.com/copied")" = 2 ] && break; sleep 1; done
+[ "$(texts "https://example.com/copied")" = 2 ] || fail "what was copied didn't come back"
+sleep 2
+shot 6-copied
+
 # The share menu of another app.
 adb shell am start -n $app/.ShareActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "Shared" > /dev/null
 sleep 0.4
 adb exec-out screencap -p > "$out/7-share.png"
-for _ in $(seq 20); do [ -f "$MADARA_GOT/Text.txt" ] && break; sleep 1; done
-[ "$(cat "$MADARA_GOT/Text.txt")" = "Shared" ] || fail "the shared text didn't come"
+for _ in $(seq 20); do [ "$(texts Shared)" = 1 ] && break; sleep 1; done
+[ "$(texts Shared)" = 1 ] || fail "the shared text didn't come"
 
 # Without the computer.
 touch "$MADARA_STOP"

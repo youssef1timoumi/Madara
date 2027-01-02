@@ -136,6 +136,17 @@ public class LinkTest {
         File back = folder.resolve("b").toFile();
         computer.fetch(item, back, job);
         assertArrayEquals(data, Files.readAllBytes(back.toPath()));
+        // A text, which is known by how it begins.
+        String copied = "https://example.com/é?a=b";
+        Files.write(file, copied.getBytes(StandardCharsets.UTF_8));
+        try (FileChannel in = FileChannel.open(file, StandardOpenOption.READ)) {
+            computer.send(in, "Text.txt", Computer.newId(), true, job);
+        }
+        Shared text = computer.list(null, job).items.get(0);
+        assertTrue(text.isLink() && text.mine && !item.text);
+        assertEquals(copied, text.name);
+        computer.fetch(text, back, job);
+        assertArrayEquals(copied.getBytes(StandardCharsets.UTF_8), Files.readAllBytes(back.toPath()));
         // An empty one, too.
         Files.write(file, new byte[0]);
         send(computer, file, "empty.txt", job);
@@ -164,7 +175,7 @@ public class LinkTest {
 
     private static void send(Computer to, Path file, String name, Job job) throws Exception {
         try (FileChannel in = FileChannel.open(file, StandardOpenOption.READ)) {
-            to.send(in, name, Computer.newId(), job);
+            to.send(in, name, Computer.newId(), false, job);
         }
     }
 }

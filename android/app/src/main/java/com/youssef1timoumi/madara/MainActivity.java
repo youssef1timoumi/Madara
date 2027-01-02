@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.ContentObserver;
@@ -32,6 +33,7 @@ import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.File;
 import java.io.IOException;
@@ -168,6 +170,7 @@ public final class MainActivity extends Activity implements Model.Watcher {
         two.addView(big("Send photos", R.drawable.ic_photos, v -> pick(true)), Ui.rest(this, 0, 6));
         two.addView(big("Send files", R.drawable.ic_folder, v -> pick(false)), Ui.rest(this, 6, 0));
         page.addView(two, Ui.at(this, Ui.FILL, Ui.WRAP, 0, 12, 0, 0));
+        page.addView(copied(), Ui.at(this, Ui.FILL, Ui.WRAP, 0, 12, 0, 0));
         for (Model.Sending s : model.sending) page.addView(sending(s), Ui.at(this, Ui.FILL, Ui.WRAP, 0, 12, 0, 0));
         shelf("From your computer", false);
         shelf("From this phone", true);
@@ -175,7 +178,7 @@ public final class MainActivity extends Activity implements Model.Watcher {
             TextView none = Ui.text(this, "Nothing shared yet", 17, Color.WHITE, true);
             none.setGravity(Gravity.CENTER);
             page.addView(none, Ui.at(this, Ui.FILL, Ui.WRAP, 0, 44, 0, 0));
-            TextView how = Ui.text(this, "Drop a file on Madara on your computer and it shows up here. In other apps, use Share and pick Madara.", 14, Ui.SOFT, false);
+            TextView how = Ui.text(this, "Drop a file, a link or text on Madara on your computer and it shows up here. In other apps, use Share and pick Madara.", 14, Ui.SOFT, false);
             how.setGravity(Gravity.CENTER);
             page.addView(how, Ui.at(this, Ui.FILL, Ui.WRAP, 24, 6, 24, 24));
         }
@@ -387,6 +390,41 @@ public final class MainActivity extends Activity implements Model.Watcher {
         }
     }
 
+    /** Sends what was copied on this phone. */
+    private View copied() {
+        LinearLayout row = Ui.row(this);
+        row.setBackground(Ui.press(this, Ui.CARD, 24));
+        int in = Ui.dp(this, 18);
+        row.setPadding(in, Ui.dp(this, 14), in, Ui.dp(this, 14));
+        row.addView(Ui.icon(this, R.drawable.ic_paste, Color.WHITE), new LinearLayout.LayoutParams(Ui.dp(this, 28), Ui.dp(this, 28)));
+        LinearLayout text = Ui.column(this);
+        text.addView(Ui.text(this, "Send what you copied", 15, Color.WHITE, true));
+        text.addView(Ui.text(this, "Links, text and pictures", 13, Ui.SOFT, false));
+        row.addView(text, Ui.rest(this, 14, 0));
+        row.setOnClickListener(v -> paste());
+        row.setAccessibilityDelegate(Ui.asButton());
+        return row;
+    }
+
+    private void paste() {
+        ClipData clip = getSystemService(ClipboardManager.class).getPrimaryClip();
+        List<Uri> files = new ArrayList<>();
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; clip != null && i < clip.getItemCount(); i++) {
+            ClipData.Item item = clip.getItemAt(i);
+            Uri uri = item.getUri();
+            if (uri != null && "content".equals(uri.getScheme())) files.add(uri);
+            else if (item.getText() != null) text.append(text.length() > 0 ? "\n" : "").append(item.getText());
+            else if (uri != null) text.append(text.length() > 0 ? "\n" : "").append(uri);
+        }
+        if (files.isEmpty() && text.toString().trim().isEmpty()) {
+            Ui.tell(this, "Nothing copied", "Copy a link, some text or a picture first.");
+            return;
+        }
+        model.send(files, text.toString());
+        scroll.smoothScrollTo(0, 0);
+    }
+
     private void send(List<Uri> all) {
         model.send(all, null);
         scroll.smoothScrollTo(0, 0);
@@ -442,9 +480,10 @@ public final class MainActivity extends Activity implements Model.Watcher {
         row.setPadding(Ui.dp(this, 14), Ui.dp(this, 9), Ui.dp(this, 4), Ui.dp(this, 9));
         ImageView thumb = picture(12);
         thumb.setBackgroundColor(0xFF2B2B2B);
-        thumb.setImageResource(symbol(item.name));
+        thumb.setImageResource(item.isLink() ? R.drawable.ic_link : item.text ? R.drawable.ic_text : symbol(item.name));
         thumb.setScaleType(ImageView.ScaleType.CENTER);
-        File file = Files.isPicture(item.name) ? model.file(item) : null;
+        boolean picture = !item.text && Files.isPicture(item.name);
+        File file = picture ? model.file(item) : null;
         if (file != null) {
             show(thumb, item.id, () -> ImageDecoder.decodeBitmap(ImageDecoder.createSource(file), (d, info, source) -> {
                 int least = Math.min(info.getSize().getWidth(), info.getSize().getHeight());
@@ -456,26 +495,69 @@ public final class MainActivity extends Activity implements Model.Watcher {
         LinearLayout text = Ui.column(this);
         text.addView(Ui.line(this, item.name, 15, Color.WHITE, true));
         String size = Formatter.formatShortFileSize(this, item.size);
-        text.addView(Ui.text(this, model.isSaved(item) ? size + " · in Downloads" : size, 13, Ui.SOFT, false));
+        String about = item.isLink() ? "Link · Tap to copy" : item.text ? "Text · Tap to copy" : model.isSaved(item) ? size + " · in Downloads" : size;
+        text.addView(Ui.text(this, about, 13, Ui.SOFT, false));
         row.addView(text, Ui.rest(this, 14, 6));
         if (model.coming(item) >= 0) {
             Ring ring = new Ring(this);
             rings.put(item.id, ring);
             row.addView(ring, Ui.at(this, Ui.dp(this, 24), Ui.dp(this, 24), 12, 12, 12, 12));
+        } else if (item.text) {
+            row.addView(small(R.drawable.ic_copy, "Copy " + item.name, v -> copy(item)));
         } else if (model.isSaved(item)) {
+            if (picture) row.addView(small(R.drawable.ic_copy, "Copy " + item.name, v -> copy(item)));
             row.addView(small(R.drawable.ic_share, "Share " + item.name, v -> share(item)));
         } else {
             row.addView(small(R.drawable.ic_download, "Save " + item.name, v -> model.save(item, u -> {})));
         }
-        row.setOnClickListener(v -> model.save(item, uri -> open(item, uri)));
+        row.setOnClickListener(v -> {
+            if (item.text) copy(item);
+            else model.save(item, uri -> open(item, uri));
+        });
         row.setOnLongClickListener(v -> {
             PopupMenu menu = new PopupMenu(this, text);
+            if (item.text || picture) item(menu, "Copy", () -> copy(item));
+            if (item.isLink()) item(menu, "Open link", () -> read(item, this::visit));
             item(menu, "Share", () -> share(item));
             item(menu, "Remove", () -> model.remove(item));
             menu.show();
             return true;
         });
         return row;
+    }
+
+    private void read(Shared item, Consumer<String> then) {
+        model.fetch(item, file -> {
+            try {
+                then.accept(Files.read(file));
+            } catch (IOException e) {
+                trouble("It can't be read.");
+            }
+        });
+    }
+
+    /** Puts it on this phone's clipboard. */
+    private void copy(Shared item) {
+        if (item.text) read(item, text -> copy(ClipData.newPlainText("Madara", item.isLink() ? text.trim() : text)));
+        else model.save(item, uri -> copy(ClipData.newUri(getContentResolver(), item.name, uri)));
+    }
+
+    private void copy(ClipData clip) {
+        try {
+            getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+            // Newer ones show it themselves.
+            if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+        } catch (RuntimeException e) {
+            trouble("It's too long to copy.");
+        }
+    }
+
+    private void visit(String link) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link.trim())));
+        } catch (ActivityNotFoundException e) {
+            trouble("No app on this phone opens links.");
+        }
     }
 
     private static int symbol(String name) {
@@ -495,6 +577,10 @@ public final class MainActivity extends Activity implements Model.Watcher {
     }
 
     private void share(Shared item) {
+        if (item.text) {
+            read(item, text -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)));
+            return;
+        }
         model.save(item, uri -> {
             if (isFinishing()) return;
             Intent send = new Intent(Intent.ACTION_SEND).setType(Files.type(item.name)).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);

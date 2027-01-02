@@ -35,6 +35,8 @@ pub enum Clip {
     Files(Vec<PathBuf>),
     #[allow(dead_code)]
     Picture(Vec<u8>),
+    #[allow(dead_code)]
+    Text(String),
 }
 
 pub fn clipboard() -> Option<Clip> {
@@ -42,5 +44,9 @@ pub fn clipboard() -> Option<Clip> {
 }
 
 pub fn copy_file(_: &super::Window, _: &Path) -> bool {
+    false
+}
+
+pub fn copy_text(_: &super::Window, _: &str) -> bool {
     false
 }

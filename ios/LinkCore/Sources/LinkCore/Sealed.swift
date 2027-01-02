@@ -15,6 +15,7 @@ struct Ask: Codable {
     var id: String?
     var at: UInt64?
     var size: UInt64?
+    var text: Bool?
 }
 
 struct Says: Codable {

@@ -41,7 +41,7 @@ use another Apple Account than the one on your iPhone.
 
 - *Latest screenshot* sends the newest one with one tap. *Send photos* and *Send files* send the rest.
 - *Paste*, beside *Send what you copied*, sends a link, text or picture you copied. Links and texts from the
-  computer are copied when you tap them. *(Comes with the version after 0.4.1.)*
+  computer are copied when you tap them.
 - In other apps, and right after a screenshot, press Share and pick Madara.
 - What you put on the island shows up in the app. Tap it to open it, hold it to save or remove it.
 

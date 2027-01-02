@@ -34,15 +34,16 @@ final class Model {
     /** A file on its way to the computer. */
     static final class Sending extends Job {
         final String id = Computer.newId();
-        final String name;
+        /** It's no file, but what was copied or shared as text. */
+        final boolean text;
         double part;
         boolean done;
         String trouble;
         private final Model model;
 
-        private Sending(Model model, String name) {
+        private Sending(Model model, boolean text) {
             this.model = model;
-            this.name = name;
+            this.text = text;
         }
 
         @Override
@@ -236,8 +237,9 @@ final class Model {
         link = Link.HERE;
         items = now;
         for (Shared item : now) {
-            // Pictures come by themselves, to be seen here.
-            if (!item.mine && Files.isPicture(item.name) && item.size < 20_000_000 && !here(item) && !failed.contains(item.id)) fetch(item, f -> {});
+            // Pictures come by themselves, to be seen here, and texts to be copied at once.
+            boolean wanted = item.text || !item.mine && Files.isPicture(item.name) && item.size < 20_000_000;
+            if (wanted && !here(item) && !failed.contains(item.id)) fetch(item, f -> {});
         }
         small.execute(() -> Files.sweep(context, now));
         tell();
@@ -273,14 +275,14 @@ final class Model {
     }
 
     private Sending send(Computer with, Uri uri, String text) {
-        Sending job = new Sending(this, uri == null ? "Text.txt" : "File");
+        Sending job = new Sending(this, uri == null);
         sending.add(job);
         // Reading the name and opening it may take a while, for a file that isn't on this phone.
         java.util.concurrent.Future<Files.Out> open = small.submit(() -> uri == null ? Files.text(context, text) : Files.open(context, uri));
         files.execute(() -> {
             String trouble = null;
             try (Files.Out out = open.get()) {
-                with.send(out.channel, out.name, job.id, job);
+                with.send(out.channel, out.name, job.id, job.text, job);
             } catch (java.util.concurrent.ExecutionException e) {
                 trouble = e.getCause() instanceof Trouble ? e.getCause().getMessage() : "It can't be read.";
             } catch (InterruptedException e) {

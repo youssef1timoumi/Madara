@@ -33,6 +33,7 @@ struct ShelfView: View {
                 .buttonStyle(Press())
                 .disabled(preparing)
                 .opacity(preparing ? 0.6 : 1)
+                copied
                 ForEach(model.sending) { way in
                     HStack(spacing: 14) {
                         Ring(part: way.part)
@@ -67,7 +68,7 @@ struct ShelfView: View {
             prepare {
                 var urls: [URL] = []
                 for item in all {
-                    if let file = try await item.loadTransferable(type: Picked.self) { urls.append(file.url) }
+                    urls.append(try await Picked.file(item))
                 }
                 return urls
             }
@@ -162,6 +163,23 @@ struct ShelfView: View {
         }
     }
 
+    /// iOS' own button: with any other it would ask each time whether Madara may paste.
+    private var copied: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "doc.on.clipboard").font(.title3).frame(width: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Send what you copied").font(.subheadline.weight(.semibold))
+                Text("Links, text and pictures").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            PasteButton(supportedContentTypes: [.image, .movie, .url, .text, .data]) { things in
+                Task { @MainActor in model.paste(things) }
+            }
+            .buttonBorderShape(.capsule).tint(Color(white: 0.24))
+        }
+        .padding(.horizontal, 18).padding(.vertical, 14).background(Color(white: 0.09), in: .rect(cornerRadius: 24))
+    }
+
     private func big(_ text: String, _ symbol: String) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Image(systemName: symbol).font(.title2).frame(height: 28)
@@ -174,7 +192,7 @@ struct ShelfView: View {
     private var empty: some View {
         VStack(spacing: 6) {
             Text("Nothing shared yet").font(.headline)
-            Text("Drop a file on Madara on your computer and it shows up here. In other apps, use Share and pick Madara.")
+            Text("Drop a file, a link or text on Madara on your computer and it shows up here. In other apps, use Share and pick Madara.")
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .padding(.horizontal, 24).padding(.top, 36)
@@ -199,20 +217,27 @@ private struct Row: View {
     let item: Shared
     let show: (URL) -> Void
     @State private var saved = false
+    @State private var copied = false
 
     var body: some View {
         let file = model.files[item.id]
-        Button { model.fetch(item, then: show) } label: {
+        Button { item.isText ? copy() : model.fetch(item, then: show) } label: {
             HStack(spacing: 14) {
-                Thumb(file: file, name: item.name)
+                Thumb(file: item.isText ? nil : file, symbol: item.isLink ? "link" : item.isText ? "text.alignleft" : Files.symbol(item.name))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.name).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.middle)
-                    Text(saved ? "Saved to Photos" : Int64(clamping: item.size).formatted(.byteCount(style: .file))).font(.caption).foregroundStyle(.secondary)
+                    Text(about).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if let part = model.fetching[item.id] {
                     Ring(part: part).scaleEffect(0.7)
+                } else if item.isText {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.body.weight(.semibold)).frame(width: 40, height: 40)
                 } else if let file {
+                    if Files.isPicture(item.name) {
+                        Button(action: copy) { Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.body.weight(.semibold)).frame(width: 40, height: 40) }
+                            .accessibilityLabel("Copy \(item.name)")
+                    }
                     ShareLink(item: file) { Image(systemName: "square.and.arrow.up").font(.body.weight(.semibold)).frame(width: 40, height: 40) }
                 } else {
                     Image(systemName: "arrow.down.circle").font(.title3).foregroundStyle(.secondary).frame(width: 40, height: 40)
@@ -223,13 +248,56 @@ private struct Row: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            if let file {
+            if item.isText {
+                Button("Copy", systemImage: "doc.on.doc") { copy() }
+                if item.isLink { Button("Open link", systemImage: "safari") { read { text in if let url = URL(string: text) { UIApplication.shared.open(url) } } } }
+            } else if let file {
+                if Files.isPicture(item.name) { Button("Copy", systemImage: "doc.on.doc") { copy() } }
                 if Files.isPicture(item.name) || Files.isVideo(item.name) {
                     Button("Save to Photos", systemImage: "square.and.arrow.down") { save(file) }
                 }
                 ShareLink(item: file)
             }
             Button("Remove", systemImage: "trash", role: .destructive) { model.remove(item) }
+        }
+    }
+
+    private var about: String {
+        if copied { return "Copied" }
+        if saved { return "Saved to Photos" }
+        if item.isText { return item.isLink ? "Link · Tap to copy" : "Text · Tap to copy" }
+        return Int64(clamping: item.size).formatted(.byteCount(style: .file))
+    }
+
+    private func read(_ then: @escaping (String) -> Void) {
+        model.fetch(item) { file in
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else { return model.trouble = "It can't be read." }
+            then(item.isLink ? text.trimmingCharacters(in: .whitespacesAndNewlines) : text)
+        }
+    }
+
+    /// Puts it on this phone's clipboard.
+    private func copy() {
+        if item.isText {
+            read { text in
+                UIPasteboard.general.string = text
+                done()
+            }
+        } else {
+            model.fetch(item) { file in
+                guard let data = try? Data(contentsOf: file) else { return model.trouble = "It can't be read." }
+                UIPasteboard.general.setData(data, forPasteboardType: (Files.type(item.name) ?? .image).identifier)
+                done()
+            }
+        }
+    }
+
+    private func done() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        copied = true
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            copied = false
         }
     }
 
@@ -248,13 +316,13 @@ private struct Row: View {
 /// A small picture of a file, or what kind it is.
 private struct Thumb: View {
     let file: URL?
-    let name: String
+    let symbol: String
     @State private var picture: UIImage?
 
     var body: some View {
         ZStack {
             Color(white: 0.17)
-            if let picture { Image(uiImage: picture).resizable().scaledToFill() } else { Image(systemName: Files.symbol(name)).foregroundStyle(.secondary) }
+            if let picture { Image(uiImage: picture).resizable().scaledToFill() } else { Image(systemName: symbol).foregroundStyle(.secondary) }
         }
         .frame(width: 46, height: 46).clipShape(.rect(cornerRadius: 12))
         .task(id: file) {

@@ -67,6 +67,16 @@ final class LinkCoreTests: XCTestCase {
         let back = folder.appendingPathComponent("b")
         try await computer.fetch(item, to: back)
         XCTAssertEqual(try Data(contentsOf: back), data)
+        // A text, which is known by how it begins.
+        let copied = "https://example.com/é?a=b"
+        try Data(copied.utf8).write(to: file)
+        try await computer.send(file, as: "Text.txt", text: true)
+        let text = try await computer.list().items[0]
+        XCTAssertTrue(text.isLink && text.mine)
+        XCTAssertEqual(text.name, copied)
+        try await computer.fetch(text, to: back)
+        XCTAssertEqual(try String(contentsOf: back, encoding: .utf8), copied)
+        XCTAssertFalse(item.isText)
         // An empty one, too.
         try Data().write(to: file)
         try await computer.send(file, as: "empty.txt")

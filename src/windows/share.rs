@@ -74,6 +74,7 @@ pub enum Clip {
     Files(Vec<PathBuf>),
     /// A picture, as a PNG file.
     Picture(Vec<u8>),
+    Text(String),
 }
 
 /// Closes the clipboard again.
@@ -107,6 +108,10 @@ pub fn clipboard() -> Option<Clip> {
                 return Some(Clip::Files(files));
             }
         }
+        // Before pictures: a table's cells come as both.
+        if let Some(text) = GetClipboardData(CF_UNICODETEXT.0 as u32).ok().and_then(|h| text(HGLOBAL(h.0))) {
+            return Some(Clip::Text(text));
+        }
         // As it was made, where an app gives that; it keeps what's see-through.
         if let Ok(h) = GetClipboardData(RegisterClipboardFormatW(w!("PNG"))) {
             let memory = HGLOBAL(h.0);
@@ -121,6 +126,20 @@ pub fn clipboard() -> Option<Clip> {
         }
         let bitmap = GetClipboardData(CF_BITMAP.0 as u32).ok()?;
         png(HBITMAP(bitmap.0)).ok().map(Clip::Picture)
+    }
+}
+
+/// The text in a piece of memory, up to its end.
+unsafe fn text(memory: HGLOBAL) -> Option<String> {
+    unsafe {
+        let at = GlobalLock(memory) as *const u16;
+        if at.is_null() {
+            return None;
+        }
+        let all = std::slice::from_raw_parts(at, GlobalSize(memory) / 2);
+        let text = String::from_utf16_lossy(all.split(|c| *c == 0).next().unwrap_or(&[]));
+        let _ = GlobalUnlock(memory);
+        Some(text).filter(|t| !t.trim().is_empty())
     }
 }
 
@@ -167,6 +186,16 @@ pub fn copy_file(owner: &super::Window, path: &Path) -> bool {
     // A DROPFILES, whose last field says the names are UTF-16, and the names.
     let mut bytes: Vec<u8> = [20u32, 0, 0, 0, 1].iter().flat_map(|v| v.to_le_bytes()).collect();
     bytes.extend(path.as_os_str().encode_wide().chain([0, 0]).flat_map(u16::to_le_bytes));
+    copy(owner, CF_HDROP, &bytes)
+}
+
+pub fn copy_text(owner: &super::Window, text: &str) -> bool {
+    // Windows' own line breaks, which older apps need.
+    let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+    copy(owner, CF_UNICODETEXT, &text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>())
+}
+
+fn copy(owner: &super::Window, format: CLIPBOARD_FORMAT, bytes: &[u8]) -> bool {
     unsafe {
         let Some(_open) = Open::new(Some(owner.handle())) else { return false };
         let put = || -> Result<()> {
@@ -179,25 +208,23 @@ pub fn copy_file(owner: &super::Window, path: &Path) -> bool {
             at.copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
             let _ = GlobalUnlock(memory);
             // It's the clipboard's from here on.
-            SetClipboardData(CF_HDROP.0 as u32, Some(HANDLE(memory.0))).map(|_| ())
+            SetClipboardData(format.0 as u32, Some(HANDLE(memory.0))).map(|_| ())
         };
         put().is_ok()
     }
 }
 
-/// Files that are dragged over the island open it, and go on the shelf.
+/// Files and texts that are dragged over the island open it, and go on the shelf.
 #[implement(IDropTarget)]
 struct Target {
     takes: Cell<bool>,
 }
 
-const FILES: FORMATETC = FORMATETC {
-    cfFormat: CF_HDROP.0,
-    ptd: std::ptr::null_mut(),
-    dwAspect: DVASPECT_CONTENT.0,
-    lindex: -1,
-    tymed: TYMED_HGLOBAL.0 as u32,
-};
+const fn format(of: CLIPBOARD_FORMAT) -> FORMATETC {
+    FORMATETC { cfFormat: of.0, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 }
+}
+const FILES: FORMATETC = format(CF_HDROP);
+const WORDS: FORMATETC = format(CF_UNICODETEXT);
 
 impl Target {
     fn effect(&self, to: *mut DROPEFFECT) {
@@ -209,8 +236,8 @@ impl Target {
 
 impl IDropTarget_Impl for Target_Impl {
     fn DragEnter(&self, data: Ref<IDataObject>, _: MODIFIERKEYS_FLAGS, _: &POINTL, to: *mut DROPEFFECT) -> Result<()> {
-        let files = data.as_ref().is_some_and(|d| unsafe { d.QueryGetData(&FILES) }.is_ok());
-        self.takes.set(files && app::files_over(true));
+        let ours = |d: &IDataObject| [FILES, WORDS].iter().any(|f| unsafe { d.QueryGetData(f) }.is_ok());
+        self.takes.set(data.as_ref().is_some_and(ours) && app::files_over(true));
         self.effect(to);
         Ok(())
     }
@@ -237,7 +264,18 @@ impl IDropTarget_Impl for Target_Impl {
                 Some(files)
             });
             app::files_over(false);
-            app::share(files.unwrap_or_default());
+            let words = || {
+                data.as_ref().and_then(|d| unsafe {
+                    let mut got = d.GetData(&WORDS).ok()?;
+                    let words = text(got.u.hGlobal);
+                    ReleaseStgMedium(&mut got);
+                    words
+                })
+            };
+            match files.filter(|f| !f.is_empty()) {
+                Some(files) => app::share(files),
+                None => words().into_iter().for_each(app::share_text),
+            }
         }
         Ok(())
     }
@@ -280,6 +318,8 @@ mod tests {
         assert!(copy_file(&super::super::Window::none(), &path));
         assert_ne!(clip_count(), count);
         assert!(matches!(clipboard(), Some(Clip::Files(f)) if f == [path]));
+        assert!(copy_text(&super::super::Window::none(), "Grüße 🎉\nb"));
+        assert!(matches!(clipboard(), Some(Clip::Text(t)) if t == "Grüße 🎉\r\nb"));
         unsafe {
             use windows::Win32::Graphics::Gdi::CreateBitmap;
             let px = [0x20u8, 0x40, 0xF0, 0].repeat(40 * 30);

@@ -132,8 +132,8 @@ final class Model: ObservableObject {
             let file = Files.inbox(item)
             if FileManager.default.fileExists(atPath: file.path) {
                 files[item.id] = file
-            } else if !item.mine, Files.isPicture(item.name), item.size < 20_000_000 {
-                // Pictures come by themselves, to be seen here.
+            } else if item.isText || !item.mine && Files.isPicture(item.name) && item.size < 20_000_000 {
+                // Pictures come by themselves, to be seen here, and texts to be copied at once.
                 fetch(item)
             }
         }
@@ -144,14 +144,14 @@ final class Model: ObservableObject {
     // ---- Files ----
 
     /// Sends files, which are copies of the app's own, and removes those.
-    func send(_ urls: [URL]) {
+    func send(_ urls: [URL], text: Bool = false) {
         guard let computer else { return }
         for url in urls {
-            let job = Sending(id: Computer.newID(), name: url.lastPathComponent)
+            let job = Sending(id: Computer.newID(), name: text ? "What you copied" : url.lastPathComponent)
             withAnimation { sending.append(job) }
             jobs[job.id] = Task {
                 do {
-                    try await computer.send(url, as: job.name, id: job.id) { part in
+                    try await computer.send(url, as: url.lastPathComponent, id: job.id, text: text) { part in
                         Task { @MainActor in self.sent(job.id, part) }
                     }
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -161,6 +161,20 @@ final class Model: ObservableObject {
                 try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
                 withAnimation { sending.removeAll { $0.id == job.id } }
                 jobs[job.id] = nil
+            }
+        }
+    }
+
+    /// Sends what was copied here.
+    func paste(_ things: [NSItemProvider]) {
+        for thing in things {
+            Task {
+                do {
+                    switch try await Copied.read(thing) {
+                    case .text(let text): send([try Files.text(text)], text: true)
+                    case .file(let url): send([url])
+                    }
+                } catch { trouble = error.localizedDescription }
             }
         }
     }

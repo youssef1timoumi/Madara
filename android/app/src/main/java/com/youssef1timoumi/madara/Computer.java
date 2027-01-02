@@ -79,7 +79,7 @@ final class Computer {
         for (int i = 0; items != null && i < items.length(); i++) {
             JSONObject item = items.optJSONObject(i);
             if (item == null || !item.optString("id").matches("[0-9a-fA-F]{32}")) continue;
-            shelf.items.add(new Shared(item.optString("id"), item.optString("name"), item.optLong("size"), item.optBoolean("mine")));
+            shelf.items.add(new Shared(item.optString("id"), item.optString("name"), item.optLong("size"), item.optBoolean("mine"), item.optBoolean("text")));
         }
         return shelf;
     }
@@ -92,8 +92,8 @@ final class Computer {
         return UUID.randomUUID().toString().replace("-", "");
     }
 
-    /** Sends a file, and goes on where it was when the network comes and goes. */
-    void send(FileChannel file, String name, String id, Job job) throws IOException {
+    /** Sends a file, and goes on where it was when the network comes and goes. A text is for the computer to copy. */
+    void send(FileChannel file, String name, String id, boolean text, Job job) throws IOException {
         long size = file.size(), at = 0;
         int failures = 0;
         byte[] piece = new byte[PIECE];
@@ -106,6 +106,7 @@ final class Computer {
                 count += n;
             }
             JSONObject ask = put(put(put(put(ask("put"), "name", name), "id", id), "at", at), "size", size);
+            if (text) put(ask, "text", true);
             try {
                 JSONObject says = send(ask, piece, count, job).head;
                 if (says.optBoolean("done")) break;

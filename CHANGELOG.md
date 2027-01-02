@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.2
+
+- What you copied goes to your phone and back: links, text and pictures. On the computer press *Paste* on the *Phone* page, or drag text or a link onto the island. On the phone press *Paste* (*Send what you copied* on Android). On the other side, one press copies it there.
+- On the iPhone, *Madara* is in the share menu for links and text too, as it was on Android.
+- Live Photos can be sent from the iPhone. It said that the file couldn't be saved.
+
+**Windows 10 and 11:** quit Madara, download the new `.exe` and open it. Nothing to install. It isn't signed, so Windows may ask first: *More info*, then *Run anyway*.
+**Linux:** `.deb` for Debian, Ubuntu and Mint; `.rpm` for Fedora and openSUSE; `.pkg.tar.zst` for Arch; `.apk` for Alpine, without *android* in its name; `.tar.gz` for the rest.
+**Android 10 and newer:** open the file that ends in `android.apk` on the phone, and allow your browser to install it.
+**iPhone, iOS 17 and newer:** unpack the file that ends in `iphone.zip` on your computer and run its three scripts, which sign the app with your own Apple Account and install it. With a free account that's again every 7 days. [Step by step](https://github.com/youssef1timoumi/Madara/blob/main/ios/README.md)
+
 ## 0.4.1
 
 - *Clear* on the notifications page is now *Clear all*, and easier to see.

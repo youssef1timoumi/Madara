@@ -10,7 +10,7 @@ use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use crate::island::{self, Ask, CANVAS, Island, Page, Peek, PhoneDo, View};
-use crate::link::{self, Link};
+use crate::link::{self, Kind, Link};
 use crate::settings::{K, Settings};
 use crate::sys::{self, Point, Rect, Window};
 use crate::{art, controls, draw, lyrics, media, prefs, sound, toasts, when};
@@ -688,6 +688,11 @@ pub fn share(files: Vec<PathBuf>) {
     std::thread::spawn(move || link.add(files));
 }
 
+#[cfg(windows)]
+pub fn share_text(text: String) {
+    with(|a| a.paste_text(&text));
+}
+
 impl App {
     fn phone(&mut self, what: PhoneDo) {
         let item = |id: &str| self.link.now().items.into_iter().find(|i| i.id == id);
@@ -702,15 +707,38 @@ impl App {
                 sys::share::screenshot();
             }
             PhoneDo::Open(id) => match item(&id) {
+                Some(i) if i.kind != Kind::File => self.copy(&i),
                 Some(i) if link::harmless(&i.path) => sys::open(i.path.to_string_lossy().into_owned()),
                 Some(i) => sys::share::reveal(i.path),
                 None => {}
             },
             PhoneDo::Copy(id) => {
-                let done = item(&id).is_some_and(|i| sys::share::copy_file(&self.win, &i.path));
-                self.island.say(if done { "Copied" } else { "Can't copy it" });
+                if let Some(i) = item(&id) {
+                    self.copy(&i);
+                }
+            }
+            PhoneDo::Visit(id) => {
+                let text = item(&id).filter(|i| i.kind == Kind::Link).and_then(|i| std::fs::read_to_string(i.path).ok());
+                if let Some(text) = text {
+                    sys::open(text.trim().into());
+                }
             }
             PhoneDo::Away(id) => self.link.remove(&id),
+        }
+    }
+
+    /// Puts one of the shelf's on the clipboard.
+    fn copy(&mut self, item: &link::Item) {
+        let done = match item.kind {
+            Kind::File => sys::share::copy_file(&self.win, &item.path),
+            _ => std::fs::read_to_string(&item.path).is_ok_and(|t| sys::share::copy_text(&self.win, &t)),
+        };
+        self.island.say(if done { "Copied" } else { "Can't copy it" });
+    }
+
+    fn paste_text(&mut self, text: &str) {
+        if !self.link.add_text(text) {
+            self.island.say("It's too long");
         }
     }
 
@@ -734,6 +762,7 @@ impl App {
                     }
                 });
             }
+            Some(sys::share::Clip::Text(text)) => self.paste_text(&text),
             None => self.island.say("Nothing to paste"),
         }
     }

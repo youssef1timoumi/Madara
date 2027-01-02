@@ -10,6 +10,16 @@ public struct Shared: Codable, Identifiable, Equatable, Sendable {
     public var size: UInt64
     /// This phone sent it.
     public var mine: Bool
+    /// It's what was copied, to be copied again here. Its name is how it begins.
+    public var text: Bool?
+
+    public var isText: Bool { text == true }
+    public var isLink: Bool { isText && Self.isLink(name) }
+
+    public static func isLink(_ text: String) -> Bool {
+        let start = text.lowercased()
+        return (start.hasPrefix("http://") || start.hasPrefix("https://")) && !text.contains(where: \.isWhitespace)
+    }
 }
 
 public enum Trouble: LocalizedError, Equatable {
@@ -73,7 +83,8 @@ public actor Computer {
     }
 
     /// Sends a file, and goes on where it was when the network comes and goes.
-    public func send(_ file: URL, as name: String, id: String = newID(), progress: @Sendable (Double) -> Void = { _ in }) async throws {
+    /// A `text` is for the computer to copy, and not a file to it.
+    public func send(_ file: URL, as name: String, id: String = newID(), text: Bool = false, progress: @Sendable (Double) -> Void = { _ in }) async throws {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         let size = try handle.seekToEnd()
@@ -84,7 +95,7 @@ public actor Computer {
             try handle.seek(toOffset: at)
             let body = try handle.read(upToCount: Self.piece) ?? Data()
             do {
-                let (says, _) = try await ask(Ask(op: "put", name: name, id: id, at: at, size: size), body)
+                let (says, _) = try await ask(Ask(op: "put", name: name, id: id, at: at, size: size, text: text ? true : nil), body)
                 if says.done == true { break }
                 guard let got = says.got, got <= size else { throw Trouble.nonsense }
                 // No further is a failure too, or it could go on forever.

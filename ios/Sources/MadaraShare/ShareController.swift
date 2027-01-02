@@ -38,10 +38,10 @@ final class ShareController: UIViewController {
         do {
             let all = Double(things.count)
             for (i, thing) in things.enumerated() {
-                let file = try await copy(thing)
+                let (file, text) = try await copy(thing)
                 defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
                 way.state = .sending(Double(i) / all)
-                try await computer.send(file, as: file.lastPathComponent) { [way] part in
+                try await computer.send(file, as: file.lastPathComponent, text: text) { [way] part in
                     Task { @MainActor in way.sent((Double(i) + part) / all) }
                 }
             }
@@ -53,15 +53,21 @@ final class ShareController: UIViewController {
         } catch { way.state = .failed(error.localizedDescription) }
     }
 
-    /// A copy of what's shared, for the one it gives is gone right after.
-    private func copy(_ thing: NSItemProvider) async throws -> URL {
+    /// A copy of what's shared, for the one it gives is gone right after, and whether it's a link or a text.
+    private func copy(_ thing: NSItemProvider) async throws -> (URL, Bool) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let kinds = thing.registeredTypeIdentifiers.filter { UTType($0)?.conforms(to: .data) ?? false }
+        let picture = kinds.first { UTType($0)?.conforms(to: .image) ?? false }
+        if picture == nil, !kinds.contains(UTType.fileURL.identifier), let text = await text(thing) {
+            let to = folder.appendingPathComponent("Text.txt")
+            try Data(text.utf8).write(to: to)
+            return (to, true)
+        }
         // JPEG before HEIC, which not every computer opens.
-        let kind = kinds.first { $0 == UTType.jpeg.identifier || $0 == UTType.png.identifier } ?? kinds.first
+        let kind = kinds.first { $0 == UTType.jpeg.identifier || $0 == UTType.png.identifier } ?? picture ?? kinds.first
         if let kind {
-            return try await withCheckedThrowingContinuation { done in
+            return (try await withCheckedThrowingContinuation { done in
                 thing.loadFileRepresentation(forTypeIdentifier: kind) { url, error in
                     guard let url else { return done.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
                     done.resume(with: Result {
@@ -70,10 +76,10 @@ final class ShareController: UIViewController {
                         return to
                     })
                 }
-            }
+            }, false)
         }
         // A screenshot that was never saved is only a picture in memory.
-        return try await withCheckedThrowingContinuation { done in
+        return (try await withCheckedThrowingContinuation { done in
             _ = thing.loadObject(ofClass: UIImage.self) { image, error in
                 guard let png = (image as? UIImage)?.pngData() else { return done.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
                 done.resume(with: Result {
@@ -82,7 +88,17 @@ final class ShareController: UIViewController {
                     return to
                 })
             }
+        }, false)
+    }
+
+    private func text(_ thing: NSItemProvider) async -> String? {
+        if thing.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+            let url: URL? = await withCheckedContinuation { done in _ = thing.loadObject(ofClass: URL.self) { url, _ in done.resume(returning: url) } }
+            if let url, !url.isFileURL { return url.absoluteString }
         }
+        // A text that has a name is a file.
+        guard thing.suggestedName == nil, thing.canLoadObject(ofClass: String.self) else { return nil }
+        return await withCheckedContinuation { done in _ = thing.loadObject(ofClass: String.self) { text, _ in done.resume(returning: text) } }
     }
 }
 
@@ -112,7 +128,7 @@ private struct Card: View {
                     Button("Cancel", action: close).foregroundStyle(.secondary)
                 case .done(let n):
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 38)).foregroundStyle(.green)
-                    Text(n == 1 ? "It's on \(way.name)" : "\(n) files are on \(way.name)").font(.headline)
+                    Text(n == 1 ? "It's on \(way.name)" : "\(n) things are on \(way.name)").font(.headline)
                 case .failed(let why):
                     Text("That didn't work").font(.headline)
                     Text(why).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)

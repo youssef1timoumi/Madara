@@ -37,14 +37,26 @@ const SHELF: usize = 30;
 const COMING: usize = 16;
 /// Requests that are remembered, so that none is done twice. Then a new round begins.
 const ROUND: usize = 200_000;
+/// The longest text that's one on the shelf. A longer one is a file like others.
+const TEXT: u64 = 1 << 20;
 /// What unfinished files end in.
 const PART: &str = ".madara-part";
 
 type Key = [u8; 32];
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    File,
+    /// What was copied: it's to be copied again on the other side.
+    Text,
+    Link,
+}
+
 #[derive(Clone)]
 pub struct Item {
     pub id: String,
+    pub kind: Kind,
+    /// The file's, or how the text begins.
     pub name: String,
     pub size: u64,
     pub path: PathBuf,
@@ -73,6 +85,7 @@ pub struct Now {
 /// A file that's on its way.
 struct Coming {
     name: String,
+    text: bool,
     part: PathBuf,
     size: u64,
     got: u64,
@@ -197,6 +210,20 @@ fn safe_name(raw: &str) -> String {
     let device = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
         || ((base.starts_with("COM") || base.starts_with("LPT")) && base.chars().count() == 4);
     if device { format!("_{stem}{end}") } else { format!("{stem}{end}") }
+}
+
+/// How a text is shown in one line, and whether it's nothing but a link.
+fn about_text(text: &str) -> Option<(String, Kind)> {
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let hidden = |c: &char| c.is_control() || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}');
+    let mut name: String = line.chars().filter(|c| !hidden(c)).take(61).collect();
+    if name.chars().count() > 60 {
+        name = name.chars().take(59).chain(['…']).collect();
+    }
+    let all = text.trim();
+    let web = ["http://", "https://"].iter().any(|s| all.get(..s.len()).is_some_and(|a| a.eq_ignore_ascii_case(s)));
+    let one = !all.contains(|c: char| c.is_whitespace() || hidden(&c));
+    Some((name, if web && one { Kind::Link } else { Kind::Text })).filter(|n| !n.0.is_empty())
 }
 
 /// Takes a name in the folder that's free: "photo.jpg", or "photo (2).jpg".
@@ -373,7 +400,7 @@ impl Link {
         let items: Vec<Value> = s
             .items
             .iter()
-            .map(|i| json!({"id": i.id, "name": i.name, "path": i.path, "from_phone": i.from_phone, "there": i.there}))
+            .map(|i| json!({"id": i.id, "name": i.name, "path": i.path, "from_phone": i.from_phone, "there": i.there, "text": i.kind != Kind::File}))
             .collect();
         let all = json!({"key": s.key.map(|k| hex(&k)), "port": s.port, "phone": s.phone, "items": items});
         let new = self.kept.with_extension("new");
@@ -382,6 +409,17 @@ impl Link {
         if let Err(e) = done {
             crate::log(&format!("phone: can't keep the link: {e}"));
         }
+        // A text that left the shelf is of no use to anybody.
+        for file in std::fs::read_dir(self.texts()).into_iter().flatten().flatten().map(|f| f.path()) {
+            if !file.to_string_lossy().ends_with(PART) && !s.items.iter().any(|i| i.path == file) {
+                let _ = std::fs::remove_file(file);
+            }
+        }
+    }
+
+    /// Texts aren't files to the user, so they aren't among theirs.
+    fn texts(&self) -> PathBuf {
+        self.kept.with_file_name("texts")
     }
 
     /// Turns it on, for a phone to scan the code.
@@ -417,7 +455,16 @@ impl Link {
                 let about = std::fs::metadata(&path).ok().filter(|m| m.is_file())?;
                 let name = path.file_name()?.to_string_lossy().into_owned();
                 let art = picture(&path);
-                Some(Item { id: hex(&random::<16>()), name, size: about.len(), path, from_phone: false, there: false, art })
+                Some(Item {
+                    id: hex(&random::<16>()),
+                    kind: Kind::File,
+                    name,
+                    size: about.len(),
+                    path,
+                    from_phone: false,
+                    there: false,
+                    art,
+                })
             })
             .take(SHELF)
             .collect();
@@ -435,6 +482,24 @@ impl Link {
         n
     }
 
+    /// Puts a text on the shelf, if there is any and it isn't a whole book.
+    pub fn add_text(&self, text: &str) -> bool {
+        let Some((name, kind)) = about_text(text).filter(|_| text.len() as u64 <= TEXT) else { return false };
+        let mut s = self.state();
+        let id = hex(&random::<16>());
+        let path = self.texts().join(format!("{id}.txt"));
+        if let Err(e) = std::fs::create_dir_all(self.texts()).and_then(|_| std::fs::write(&path, text)) {
+            crate::log(&format!("phone: can't keep the text: {e}"));
+            return false;
+        }
+        // Again means on top, not twice.
+        s.items.retain(|i| i.kind != kind || i.name != name || std::fs::read(&i.path).ok().as_deref() != Some(text.as_bytes()));
+        s.items.insert(0, Item { id, kind, name, size: text.len() as u64, path, from_phone: false, there: false, art: None });
+        s.items.truncate(SHELF);
+        self.note(s, true);
+        true
+    }
+
     /// Takes one off the shelf. The file stays.
     pub fn remove(&self, id: &str) {
         let mut s = self.state();
@@ -450,7 +515,7 @@ impl Link {
 
     /// What was left when the app was closed on the way.
     fn sweep(&self) {
-        for entry in std::fs::read_dir(&self.folder).into_iter().flatten().flatten() {
+        for entry in [&self.folder, &self.texts()].into_iter().flat_map(std::fs::read_dir).flatten().flatten() {
             if entry.file_name().to_string_lossy().ends_with(PART) {
                 let _ = std::fs::remove_file(entry.path());
             }
@@ -461,7 +526,10 @@ impl Link {
         let me = self.clone();
         std::thread::spawn(move || {
             // Pictures for what was on the shelf before.
-            let paths: Vec<(String, PathBuf)> = me.state().items.iter().map(|i| (i.id.clone(), i.path.clone())).collect();
+            let paths: Vec<(String, PathBuf)> = {
+                let s = me.state();
+                s.items.iter().filter(|i| i.kind == Kind::File).map(|i| (i.id.clone(), i.path.clone())).collect()
+            };
             for (id, path) in paths {
                 let art = picture(&path);
                 if let Some(i) = me.state().items.iter_mut().find(|i| i.id == id) {
@@ -607,7 +675,7 @@ impl Link {
                     .items
                     .iter()
                     .filter(there)
-                    .map(|i| json!({"id": i.id, "name": i.name, "size": i.size, "mine": i.from_phone}))
+                    .map(|i| json!({"id": i.id, "name": i.name, "size": i.size, "mine": i.from_phone, "text": i.kind != Kind::File}))
                     .collect();
                 Ok((json!({"rev": s.rev, "items": items}), Vec::new()))
             }
@@ -670,11 +738,13 @@ impl Link {
             if s.coming.len() >= COMING {
                 return Err("too many files at once");
             }
-            std::fs::create_dir_all(&self.folder).map_err(|_| "can't make the folder for it")?;
-            let part = self.folder.join(format!("{id}{PART}"));
+            let text = ask["text"] == true && size <= TEXT;
+            let folder = if text { self.texts() } else { self.folder.clone() };
+            std::fs::create_dir_all(&folder).map_err(|_| "can't make the folder for it")?;
+            let part = folder.join(format!("{id}{PART}"));
             let file = File::create(&part).map_err(|_| "can't write to the folder for it")?;
             let name = safe_name(ask["name"].as_str().unwrap_or(""));
-            s.coming.insert(id.into(), Coming { name, part, size, got: 0, file, last: Instant::now() });
+            s.coming.insert(id.into(), Coming { name, text, part, size, got: 0, file, last: Instant::now() });
         }
         let c = s.coming.get_mut(id).ok_or("no such file")?;
         if c.size != size || size.saturating_sub(c.got) < body.len() as u64 {
@@ -701,18 +771,34 @@ impl Link {
         }
         let Some(c) = s.coming.remove(id) else { return Err("no such file") };
         drop(c.file);
+        if c.text {
+            let path = c.part.with_file_name(format!("{id}.txt"));
+            let about = std::fs::read_to_string(&c.part).ok().and_then(|t| about_text(&t));
+            let kept = about.filter(|_| std::fs::rename(&c.part, &path).is_ok());
+            let Some((name, kind)) = kept else {
+                let _ = std::fs::remove_file(&c.part);
+                self.note(s, false);
+                return Err("there's no text in it");
+            };
+            let item = Item { id: id.into(), kind, name, size, path, from_phone: true, there: true, art: None };
+            self.came(s, item);
+            return Ok((json!({"got": size, "done": true}), Vec::new()));
+        }
         drop(s);
         let path = take_name(&self.folder, &c.name).and_then(|p| std::fs::rename(&c.part, &p).map(|_| p));
         let path = path.map_err(|_| "can't write to the folder for it")?;
         let name = path.file_name().map_or(c.name, |n| n.to_string_lossy().into_owned());
         let art = picture(&path);
-        let item = Item { id: id.into(), name, size, path, from_phone: true, there: true, art };
-        let mut s = self.state();
+        let item = Item { id: id.into(), kind: Kind::File, name, size, path, from_phone: true, there: true, art };
+        self.came(self.state(), item);
+        Ok((json!({"got": size, "done": true}), Vec::new()))
+    }
+
+    fn came(&self, mut s: MutexGuard<'_, State>, item: Item) {
         s.news.push(item.clone());
         s.items.insert(0, item);
         s.items.truncate(SHELF);
         self.note(s, true);
-        Ok((json!({"got": size, "done": true}), Vec::new()))
     }
 }
 
@@ -725,8 +811,12 @@ fn item(v: &Value) -> Option<Item> {
     let path = PathBuf::from(v["path"].as_str()?);
     let size = std::fs::metadata(&path).ok().filter(|m| m.is_file())?.len();
     let text = |k: &str| v[k].as_str().map(str::to_string);
-    let from_phone = v["from_phone"].as_bool().unwrap_or(false);
-    Some(Item { id: text("id")?, name: text("name")?, size, path, from_phone, there: v["there"].as_bool().unwrap_or(false), art: None })
+    let (name, kind) = match v["text"] == true {
+        true => about_text(&std::fs::read_to_string(&path).ok()?)?,
+        false => (text("name")?, Kind::File),
+    };
+    let is = |k: &str| v[k].as_bool().unwrap_or(false);
+    Some(Item { id: text("id")?, kind, name, size, path, from_phone: is("from_phone"), there: is("there"), art: None })
 }
 
 /// The next request's body. `buf` keeps what came after it.
@@ -883,6 +973,49 @@ mod tests {
     }
 
     #[test]
+    fn texts_go_both_ways() {
+        let (link, mut phone, dir) = linked("texts");
+        let files = || std::fs::read_dir(dir.join("texts")).unwrap().count();
+        // To the phone: the same again is there once.
+        assert!(!link.add_text(" \n ") && !link.add_text(&"x".repeat(TEXT as usize + 1)));
+        assert!(link.add_text("https://example.com/a?b=c\n") && link.add_text("Two\nlines") && link.add_text("https://example.com/a?b=c\n"));
+        assert_eq!(files(), 2);
+        let (says, _) = phone.ask(json!({"op": "list"}), &[]);
+        assert_eq!((says["items"].as_array().unwrap().len(), &says["items"][0]["text"]), (2, &json!(true)));
+        assert_eq!(phone.ask(json!({"op": "get", "id": says["items"][0]["id"], "at": 0}), &[]).1, b"https://example.com/a?b=c\n");
+        // From the phone.
+        let mut put = |id: &str, text: &[u8]| phone.ask(json!({"op": "put", "id": id, "name": "Text.txt", "size": text.len(), "at": 0, "text": true}), text).0;
+        let id = "0123456789abcdef0123456789abcdef";
+        assert_eq!(put(id, "  Grüße 🎉\nmore".as_bytes())["done"], true);
+        for (i, bad) in [&b"\xFF\xFE"[..], b"", b" "].into_iter().enumerate() {
+            assert_eq!(put(&format!("{i:032}"), bad)["ok"], false);
+        }
+        let news = link.news();
+        assert_eq!((news.len(), news[0].name.as_str(), news[0].kind), (1, "Grüße 🎉", Kind::Text));
+        assert_eq!(std::fs::read_to_string(&news[0].path).unwrap(), "  Grüße 🎉\nmore");
+        assert!(!dir.join("in").exists(), "it isn't among the user's files");
+        let again = Link::start(dir.join("link.json"), dir.join("in"), || {});
+        assert_eq!(again.now().items.iter().map(|i| i.kind).collect::<Vec<_>>(), [Kind::Text, Kind::Link, Kind::Text]);
+        // What leaves the shelf leaves the disk.
+        link.remove(id);
+        assert_eq!(files(), 2);
+        link.turn_off();
+        assert_eq!(files(), 0);
+        again.turn_off();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_link_is_only_a_link() {
+        let kind = |t: &str| about_text(t).map(|a| a.1);
+        assert_eq!(kind(" HTTPS://a.b/c \n"), Some(Kind::Link));
+        for text in ["see https://a.b", "https://a.b c", "file:///c:/a.exe", "http://a\u{202E}b", "é"] {
+            assert_eq!(kind(text), Some(Kind::Text), "{text}");
+        }
+        assert_eq!(about_text(&"ü".repeat(70)).unwrap().0.chars().count(), 60);
+    }
+
+    #[test]
     fn a_waiting_phone_hears_of_news() {
         let (link, mut phone, dir) = linked("wait");
         let (says, _) = phone.ask(json!({"op": "list"}), &[]);
@@ -978,7 +1111,7 @@ mod tests {
         let names: Vec<String> = link.news().into_iter().map(|i| i.name).collect();
         link.turn_off();
         std::fs::remove_dir_all(dir).unwrap();
-        assert_eq!(names, ["From the phone 🎉.bin", "empty.txt"]);
+        assert_eq!(names, ["From the phone 🎉.bin", "https://example.com/é?a=b", "empty.txt"]);
     }
 
     /// For android/try.sh: a computer for the app in an emulator, until the file that
@@ -993,6 +1126,7 @@ mod tests {
         link.turn_on();
         std::thread::sleep(Duration::from_millis(300));
         link.add(std::fs::read_dir(of("MADARA_SHELF")).unwrap().map(|f| f.unwrap().path()).collect());
+        link.add_text("https://example.com/copied");
         let code = {
             let s = link.state();
             // What the emulator calls the computer it's on.

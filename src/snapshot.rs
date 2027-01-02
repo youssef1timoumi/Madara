@@ -241,8 +241,8 @@ pub fn run(dir: &str, only: Option<&str>) -> Result<(), Box<dyn std::error::Erro
         i.hover(None);
         shot(&mut i, "7c-grouped", View::Open(Page::Inbox));
         i.show(View::Pill);
-        for n in 0..6 {
-            i.add_toasts(vec![toast("Discord", "Mina", &format!("Message {n}"), art([0.3, 0.4, 0.9], [0.4, 0.5, 1.0], [1.0; 3]))]);
+        for text in ["hey", "are you home?", "I found the good popcorn 🍿", "the projector works!!", "we start at 8, don't be late", "ok I'm outside, open the door"] {
+            i.add_toasts(vec![toast("Discord", "Mina", text, art([0.3, 0.4, 0.9], [0.4, 0.5, 1.0], [1.0; 3]))]);
         }
         i.show(View::Pill);
         i.deal_toast(1);
@@ -301,6 +301,7 @@ pub fn run(dir: &str, only: Option<&str>) -> Result<(), Box<dyn std::error::Erro
             i.phone.over = false;
             let item = |name: &str, size, from_phone, there, art| crate::link::Item {
                 id: name.into(),
+                kind: crate::link::Kind::File,
                 name: name.into(),
                 size,
                 path: name.into(),
@@ -317,6 +318,16 @@ pub fn run(dir: &str, only: Option<&str>) -> Result<(), Box<dyn std::error::Erro
             std::thread::sleep(std::time::Duration::from_millis(10));
             i.demo_quiet();
             shot(&mut i, "30-shelf", View::Open(Page::Phone));
+            let text = |name: &str, kind, from_phone| crate::link::Item { kind, ..item(name, 60, from_phone, true, None) };
+            let files = std::mem::take(&mut now.items);
+            now.items.extend([
+                text("https://github.com/youssef1timoumi/Madara", crate::link::Kind::Link, true),
+                files[0].clone(),
+                text("Milk, eggs, and the good bread from the corner", crate::link::Kind::Text, false),
+            ]);
+            i.set_link(now.clone());
+            shot(&mut i, "34-texts", View::Open(Page::Phone));
+            now.items = files;
             now.here = false;
             now.coming = Some(("a".into(), 0.42));
             i.set_link(now.clone());
