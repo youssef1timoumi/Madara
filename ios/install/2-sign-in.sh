@@ -18,6 +18,8 @@ else
     [ -t 0 ] || stop "This has to ask you something." "Run it in a terminal."
     # Not through run_xtool: what's typed here is nobody's business.
     "$xtool" auth login --mode password || stop "Signing in didn't work." \
+        "· If it said -20970, it may not be your password: Apple refuses some versions of xtool. Don't try it" \
+        "  over and over, and look here: https://github.com/xtool-org/xtool/issues/582" \
         "· Is the password right? You can try it at https://account.apple.com" \
         "· The account needs two-factor authentication, and a code comes to your iPhone." \
         "· If it said \"busy\" or 503, its server has too much to do: try again in some minutes."

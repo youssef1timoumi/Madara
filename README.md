@@ -60,6 +60,7 @@ the phone, and allow your browser to install it. [More about it](android/README.
 **The app for iPhone** (iOS 17 or newer) isn't in the App Store, so you sign it with your own Apple Account,
 a free one will do. The file that ends in `iphone.zip` in the [latest release](../../releases/latest) has three scripts that do
 it: one sets up what's needed, one signs in, and one installs it. [Step by step](ios/README.md).
+In January 2027 Apple began to refuse some of these sign-ins: [what to know first](ios/README.md#signing-in-may-fail-right-now).
 
 Nothing listens on your network until you press *Show code*. Then Windows asks once whether Madara may:
 allow it on private networks.

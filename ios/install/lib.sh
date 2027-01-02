@@ -54,9 +54,11 @@ helper() {
     stop "A helper didn't start." "$(tail -1 "$tmp/$1.log")"
 }
 
-# The server xtool asks for a part of Apple's sign-in is often busy. This asks it again.
+# The server xtool 1.26 asks for a part of Apple's sign-in is often busy. This asks it again. Other versions
+# ask another server, and a sign-in from one doesn't work with the other: those are left alone.
 patient() {
     tmp=${tmp:-$(mktemp -d)}
+    case $("$xtool" --version 2> /dev/null) in *1.26.*) ;; *) return 0 ;; esac
     helper sign-in
     XTL_OMNISETTE_URL=http://127.0.0.1:$port
     export XTL_OMNISETTE_URL
@@ -83,7 +85,9 @@ explain() {
         stop "The sign-in server is too busy right now." "Nothing is broken. Try again in some minutes."
     elif said 'not logged in|unauthorized|session.*expired|log ?in again|HTTP 401'; then
         stop "Apple wants you to sign in again." "Run 2-sign-in, and then this again."
-    elif said 'agreement|PLA'; then
+    elif said 'not provisioned|-45061'; then
+        stop "The sign-in server doesn't know this computer any more." "Run this, then 2-sign-in, and then this again:" "$xtool auth logout --reset-2fa"
+    elif said 'agreement|PLA Update'; then
         stop "Apple has an agreement for you to read first." "Sign in at https://developer.apple.com/account and look for it there."
     elif said 'network|could not resolve|timed out|offline'; then
         stop "The internet can't be reached." "Look at your connection, and try again."

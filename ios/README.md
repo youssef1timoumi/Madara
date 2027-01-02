@@ -15,6 +15,20 @@ run its three scripts one after the other. They check as they go, and say what t
 | 2 | `2-sign-in.cmd` | `sh 2-sign-in.sh` | signs in to Apple, and looks whether your account can sign apps |
 | 3 | `3-install.cmd` | `sh 3-install.sh` | puts Madara on the iPhone that's plugged in |
 
+### Signing in may fail right now
+
+Since about 1 January 2027 Apple refuses some sign-ins from xtool, the program the scripts use. It may say
+`-20970` or *Your account information was entered incorrectly* although your password is right. Don't try it
+over and over, as Apple could lock the account. xtool's makers are [working on it](https://github.com/xtool-org/xtool/issues/582),
+and the scripts here will get the fixed version once there is one. If you're signed in already, this may not
+affect you.
+
+If you have xtool 1.27 on your computer already, the scripts in 0.4.2 and older stop with `not provisioned
+for this server`, and may talk of an agreement with Apple that doesn't exist. Take the
+[scripts from here](install) instead, and put them beside the `Madara.ipa` from the .zip.
+
+### What else to know
+
 **Windows needs two things first**, and the scripts tell you if they aren't there: WSL, which is Linux inside
 Windows (`wsl --install -d Ubuntu` in a terminal as administrator, then restart), and *Apple Devices* from the
 Microsoft Store, for the cable.
@@ -28,8 +42,9 @@ link stays. Apple allows three such apps on an iPhone at once. With a paid devel
 
 **Your password** goes from xtool to Apple, and the scripts never see it. xtool also asks a public server,
 `ani.sidestore.io`, for what makes your computer look like one of Apple's; that gets neither your account nor
-your password. It's often busy. The scripts ask it again, and if they give up, try some minutes later. You can
-use another Apple Account than the one on your iPhone.
+your password. It's often busy. The scripts ask it again, and if they give up, try some minutes later. An xtool
+you had already may ask another server: 1.27 asks `mac-ani.jkcoxson.com`. You can use another Apple Account
+than the one on your iPhone.
 
 ## Use
 

@@ -24,11 +24,15 @@ What goes where
 
 - Your password goes from xtool to Apple. These scripts don't see or keep it. xtool keeps you signed in.
 - xtool also asks a public server, ani.sidestore.io, for what makes this computer look like one of Apple's.
-  It doesn't get your account or password. It's often busy, and the scripts ask it again.
+  It doesn't get your account or password. It's often busy, and the scripts ask it again. If you had xtool
+  already, it may ask another server: 1.27 asks mac-ani.jkcoxson.com.
 - Apple keeps your iPhone's number and a certificate in your account, as with any app you'd make.
 - xtool is free software by its own makers: https://github.com/xtool-org/xtool
 
 To remove it all: delete the app on the iPhone, and the folders ~/.local/share/madara-iphone and ~/.config/xtool
 (in WSL, on Windows).
+
+Signing in fails with -20970? It may not be your password. Read this first:
+https://github.com/youssef1timoumi/Madara/blob/main/ios/README.md#signing-in-may-fail-right-now
 
 It didn't work? https://github.com/youssef1timoumi/Madara/issues

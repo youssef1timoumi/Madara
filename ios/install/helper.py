@@ -1,6 +1,6 @@
 """Two small go-betweens for the scripts here. Both listen on this computer only.
 
-helper.py sign-in   passes xtool's questions to the server it uses anyway (ani.sidestore.io), and
+helper.py sign-in   passes xtool 1.26's questions to the server it uses anyway (ani.sidestore.io), and
                     asks again while that says it's busy. It keeps nothing, and logs no contents.
 helper.py usb       in WSL: passes what's for the iPhone to Apple's driver on Windows.
 
