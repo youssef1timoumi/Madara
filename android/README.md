@@ -20,7 +20,9 @@ not from the Play Store. For a new version, do the same again. The link stays.
 
 - *Send photos* and *Send files* send what you pick. *Show my latest screenshot* puts the newest one on top,
   ready to send with one tap. It needs access to your photos, and the rest works without.
-- In other apps press Share and pick *Madara*. Links and texts go as a text file.
+- *Send what you copied* sends a link, text or picture you copied. Links and texts from the computer are copied
+  when you tap them. *(Comes with the version after 0.4.1.)*
+- In other apps press Share and pick *Madara*.
 - What you put on the island shows up in the app. Tap it to save and open it: it's in `Downloads/Madara` then.
   Hold it to share or remove it.
 

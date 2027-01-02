@@ -5,7 +5,7 @@
 # Madara
 
 **A live island for the edge of your screen, on Windows and Linux.**<br>
-Lyrics that light up as they're sung, your music, notifications, a calendar, and which app plays on which speaker, in one small, light app written in Rust.
+Lyrics that light up as they're sung, your music, notifications, files to and from your phone, a calendar, and a face with a life of its own, in one small, light app written in Rust.
 
 [Download](../../releases/latest) · [Install](#install) · [Build](#build)
 
@@ -34,9 +34,11 @@ or a key for 30 seconds. Every hour it says hi, unless you turn that off in the 
 
 <img src="docs/hello.gif" width="840" alt="The face sleeps, wakes up as the mouse moves, waves, blinks, and makes way for a song and its lyrics.">
 
-Now and then it does something by itself: says a word, follows your pointer, winks, looks around,
-yawns, or gets dizzy after you carried it to another edge. *Eyes play* in the settings makes that
-more or less often, or never, and *Show next* shows them one by one.
+Now and then it does something by itself, as long as nothing plays and no app uses the microphone or a
+camera. Carry it to another edge and it gets dizzy, too. *Eyes play* in the settings makes that more or less
+often, or never, and *Show next* shows them one by one.
+
+<img src="docs/eyes.gif" width="840" alt="The eight things the face does: it says a word, follows your pointer, winks, gets suspicious, yawns, juggles its eyes, falls in love and gets dizzy.">
 
 ### Your phone
 
@@ -47,6 +49,8 @@ the app. So far the computer has to be one with Windows.
 - **To the phone:** drag files onto the island, or press *Paste* or *Screenshot* on the page.
 - **To the computer:** in the app your latest screenshot is one tap away, and *Madara* is in the
   share menu of every other app. Files land in `Downloads\Madara`.
+- **What you copied:** links, text and pictures go both ways. Paste them on one side, and one press copies them
+  on the other. *(Comes with the version after 0.4.1.)*
 - **Nobody in between:** they go straight from one to the other over your Wi-Fi, sealed with a key that's
   only in the code. On different networks it works with [Tailscale](https://tailscale.com) on both.
 
@@ -60,7 +64,7 @@ it: one sets up what's needed, one signs in, and one installs it. [Step by step]
 Nothing listens on your network until you press *Show code*. Then Windows asks once whether Madara may:
 allow it on private networks.
 
-<img src="docs/phone.png" width="840" alt="The Phone page with its code, and with files shared both ways.">
+<img src="docs/phone.png" width="840" alt="The Phone page with its code, and with a link, a photo and a text shared both ways.">
 
 ### Quick controls
 
@@ -75,7 +79,11 @@ doesn't have isn't shown, and *Quick controls* in the settings hides all of it.
 Each drops out of the island as a card in its app's colors. What you haven't seen yet from the same app
 lies under it, and spreads out when you point at it. Press a card to open the app, the × to remove it, or
 the arrow to put it away and keep it in the list.
-The last 50 have a page of their own, in a pile for each app that unfolds when you point at it.
+The last 50 have a page of their own, in a pile for each app that unfolds when you point at it. *Clear all*
+empties it.
+
+<img src="docs/notifications.png" width="840" alt="Left, a card with what the same app sent before spread out under it. Right, the page with a pile for each app and the button Clear all.">
+
 While words are sung, only the app's icon swings beside them, and opening the island shows what you missed.
 
 On Windows, turn on *Hide Windows' own pop-ups* in the settings to see each notification once, here.
@@ -83,7 +91,7 @@ The sounds still play, and everything stays in the notification center. An app's
 still pops up, and so do alarms and phone calls, which need their buttons. Quitting Madara brings the
 pop-ups back; if it was ended from the Task Manager, open it and quit it once.
 
-<img src="docs/bell.gif" width="840" alt="The app's icon swings beside the lyrics. Opening the island shows the notification.">
+<img src="docs/bell.gif" width="840" alt="The app's icon swings beside the lyrics.">
 
 ### Microphone and camera
 
@@ -122,7 +130,7 @@ gear, or a right-click:
 
 <img src="docs/settings.png" width="840" alt="The settings window.">
 
-*Recorded live on Linux. The song, the apps, the message and the switches are made up for the demo.*
+*The moving ones were recorded live on Linux, but for the face's eight. The song, the apps, the message and the switches are made up for the demo.*
 
 ## Install
 
